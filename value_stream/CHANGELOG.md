@@ -1,4 +1,6 @@
 ## 2.0.0
+* BREAKING: `ValueStream` is now a mixin, applied to `DataStream` and `EventStream`: it can no longer be extended. It is still usable as a type to accept any writable stream.
+* New: read-only `ValueStreamView`, `DataStreamView` and `EventStreamView`, which `DataStream` and `EventStream` extend. Use them to expose a stream without allowing to add values.
 * BREAKING: `innerStream` is renamed `stream`.
 * BREAKING: `add()` no longer has `skipIfClosed` and `skipNull` parameters. Adding to a closed stream is now always ignored (`add()` returns false, `addError()` does nothing) instead of throwing. Replace `skipNull: true` with a null check on the caller side.
 * BREAKING: `add()` no longer has a `skipSame` parameter. Pass `distinct: true` to the stream constructor instead, so that values equal (`==`) to the current one are always ignored. Beware that adding the same instance again after mutating it is then ignored too.

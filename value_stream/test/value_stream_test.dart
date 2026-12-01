@@ -542,4 +542,71 @@ void main() {
       es.close();
     });
   });
+
+  group('views', () {
+    test('DataStream is readable through DataStreamView', () async {
+      final ds = DataStream(1);
+      final DataStreamView<int> view = ds;
+      expect(view.value, 1);
+      expect(view.valueOrNull, 1);
+      expect(view.hasValue, isTrue);
+      expect(await view.first, 1);
+      expect(view.isClosed, isFalse);
+
+      final values = <int>[];
+      final ss = view.listen(values.add);
+      final nextFuture = view.next;
+      ds.add(2);
+      expect(await nextFuture, 2);
+      expect(view.value, 2);
+      expect(values, [2]);
+
+      ss.cancel();
+      ds.close();
+      expect(view.isClosed, isTrue);
+    });
+
+    test('EventStream is readable through EventStreamView', () async {
+      final es = EventStream<int>.empty();
+      final EventStreamView<int> view = es;
+      expect(view.hasValue, isFalse);
+      expect(view.valueOrNull, isNull);
+      expect(view.hasError, isFalse);
+      expect(view.isClosed, isFalse);
+
+      final values = <int>[];
+      final errors = <Object>[];
+      final ss = view.listen(values.add, onError: errors.add);
+
+      es.add(1);
+      expect(view.hasValue, isTrue);
+      expect(view.valueOrNull, 1);
+      expect(await view.first, 1);
+
+      final error = Error();
+      es.addError(error);
+      expect(view.hasValue, isFalse);
+      expect(view.error, error);
+      expect(view.hasError, isTrue);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [1]);
+      expect(errors, [error]);
+
+      ss.cancel();
+      es.close();
+      expect(view.isClosed, isTrue);
+    });
+
+    test('streams are usable as ValueStream and ValueStreamView', () {
+      final ValueStream<int> writable = DataStream(1);
+      expect(writable.add(2), isTrue);
+      expect(writable.valueOrNull, 2);
+
+      final ValueStreamView<int> readOnly = writable as ValueStreamView<int>;
+      expect(readOnly.valueOrNull, 2);
+
+      writable.close();
+    });
+  });
 }

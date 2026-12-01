@@ -3,32 +3,10 @@ import 'dart:async';
 /// Whether the specified type is nullable.
 bool isNullable<T>() => null is T;
 
-/// Abstract base class for a broadcast [Stream] with access to the latest emitted value.
-abstract class ValueStream<T> implements Sink<T> {
-  ValueStream({this.distinct = false});
-
-  final _controller = StreamController<T>.broadcast();
-
-  /// Whether a value equal (==) to the current one is ignored by [add].
-  /// Note that adding the same instance again after mutating it is ignored too.
-  final bool distinct;
-
-  /// Push [data] to the stream.
-  /// Ignored if the stream is closed.
-  /// Ignored if [distinct] is true and [data] == [valueOrNull].
-  /// Return true if [data] was added.
-  @override
-  bool add(T data) {
-    if (_controller.isClosed) return false;
-    if (distinct && hasValue && data == valueOrNull) return false;
-
-    _setValue(data);
-    _controller.add(data);
-    return true;
-  }
-
-  /// Set value
-  void _setValue(T data);
+/// Abstract read-only base class for a broadcast [Stream] with access to the latest emitted value.
+abstract class ValueStreamView<T> {
+  /// The underlying broadcast [Stream].
+  Stream<T> get stream;
 
   /// Latest emitted value, or null if no value is available.
   T? get valueOrNull;
@@ -41,10 +19,7 @@ abstract class ValueStream<T> implements Sink<T> {
   ///
   /// Returns a [StreamSubscription] which handles events from this stream using the provided [onData] and [onDone] handlers.
   /// The handlers can be changed on the subscription, but they start out as the provided functions.
-  StreamSubscription<T> listen(void Function(T data)? onData, {void Function()? onDone});
-
-  /// The underlying broadcast [Stream].
-  Stream<T> get stream => _controller.stream;
+  StreamSubscription<T> listen(void Function(T data)? onData, {void Function()? onDone}) => stream.listen(onData, onDone: onDone);
 
   /// The first element of this stream.
   /// Returns last emitted value if available, or waits for the first element to come.
@@ -71,18 +46,72 @@ abstract class ValueStream<T> implements Sink<T> {
   }
 
   /// Whether the stream is closed for adding more events.
+  bool get isClosed;
+}
+
+/// Write side of a [ValueStreamView]: adds the ability to push values to the stream.
+mixin ValueStream<T> on ValueStreamView<T> implements Sink<T> {
+  final _controller = StreamController<T>.broadcast();
+
+  StreamSubscription<T>? _fromStreamSubscription;
+
+  /// Whether a value equal (==) to the current one is ignored by [add].
+  /// Note that adding the same instance again after mutating it is ignored too.
+  bool get distinct;
+
+  /// Push [data] to the stream.
+  /// Ignored if the stream is closed.
+  /// Ignored if [distinct] is true and [data] == [valueOrNull].
+  /// Return true if [data] was added.
+  @override
+  bool add(T data) {
+    if (_controller.isClosed) return false;
+    if (distinct && hasValue && data == valueOrNull) return false;
+
+    _setValue(data);
+    _controller.add(data);
+    return true;
+  }
+
+  /// Set value
+  void _setValue(T data);
+
+  @override
+  Stream<T> get stream => _controller.stream;
+
+  @override
   bool get isClosed => _controller.isClosed;
 
   /// Close the stream. After that, calls to [add] are no longer allowed.
   @override
-  Future<void> close() => _controller.close();
+  Future<void> close() {
+    _fromStreamSubscription?.cancel();
+    _fromStreamSubscription = null;
+    return _controller.close();
+  }
+}
+
+/// A read-only broadcast [Stream] with access to the latest emitted value.
+/// Does explicitly NOT handle errors to provide a direct and simple access to the [value].
+abstract class DataStreamView<T> extends ValueStreamView<T> {
+  /// Latest emitted value.
+  T get value;
+
+  @override
+  T get valueOrNull => value;
+
+  @override
+  bool get hasValue => true;
+
+  @override
+  Future<T> get first => Future.value(value);
 }
 
 /// A broadcast [Stream] with access to the latest emitted value.
 /// Does explicitly NOT handle errors to provide a direct and simple access to the [value].
-class DataStream<T> extends ValueStream<T> {
+class DataStream<T> extends DataStreamView<T> with ValueStream<T> {
   /// If [distinct] is true, values equal (==) to the current one are ignored.
-  DataStream(T initialValue, {super.distinct}) {
+  DataStream(T initialValue, {this.distinct = false}) {
     _setValue(initialValue);
   }
 
@@ -92,12 +121,13 @@ class DataStream<T> extends ValueStream<T> {
   /// This [DataStream] will NOT be closed if [stream] is done: only the internal subscription will be cancelled when this [DataStream] is closed.
   /// If [onError] is provided, it will be called when an error is emitted by [stream]. Otherwise error events will be ignored.
   /// If [distinct] is true, values equal (==) to the current one are ignored.
-  DataStream.fromStream(Stream<T> stream, T initialValue, {Function? onError, super.distinct}) {
+  DataStream.fromStream(Stream<T> stream, T initialValue, {Function? onError, this.distinct = false}) {
     _setValue(initialValue);
     _fromStreamSubscription = stream.listen(add, onError: onError ?? (e) {});
   }
 
-  StreamSubscription<T>? _fromStreamSubscription;
+  @override
+  final bool distinct;
 
   late T _latestValue;
 
@@ -105,39 +135,46 @@ class DataStream<T> extends ValueStream<T> {
   void _setValue(T data) => _latestValue = data;
 
   @override
-  T get valueOrNull => _latestValue;
-
-  @override
-  bool get hasValue => true;
-
-  @override
-  Future<T> get first => Future.value(_latestValue);
-
-  /// Latest emitted value.
   T get value => _latestValue;
+}
+
+/// A read-only broadcast [Stream] with access to the latest emitted value, with error handling.
+abstract class EventStreamView<T> extends ValueStreamView<T> {
+  EventSnapshot<T> get _snapshot;
+
+  /// May be null if no value has been emitted yet, or if last emitted value is an error
+  @override
+  T? get valueOrNull => _snapshot.value;
 
   @override
-  StreamSubscription<T> listen(void Function(T data)? onData, {void Function()? onDone}) => _controller.stream.listen(onData, onDone: onDone);
+  bool get hasValue => _snapshot.hasValue;
 
+  /// Latest emitted error, or null if last emitted value is not an error.
+  Object? get error => _snapshot.error;
+
+  /// Whether last emitted value is an error.
+  /// In which case [error] is not null.
+  bool get hasError => _snapshot.hasError;
+
+  /// Adds a subscription to this stream.
+  ///
+  /// Returns a [StreamSubscription] which handles events from this stream using the provided [onData], [onError] and [onDone] handlers.
+  /// The handlers can be changed on the subscription, but they start out as the provided functions.
   @override
-  Future<void> close() {
-    _fromStreamSubscription?.cancel();
-    _fromStreamSubscription = null;
-    return super.close();
-  }
+  StreamSubscription<T> listen(void Function(T data)? onData, {Function? onError, void Function()? onDone}) => stream.listen(onData, onError: onError, onDone: onDone);
 }
 
 /// A broadcast [Stream] with access to the latest emitted value, with error handling.
-class EventStream<T> extends ValueStream<T> {
+class EventStream<T> extends EventStreamView<T> with ValueStream<T> {
   /// Creates an [EventStream] that already has a value, even if [initialValue] is null (for a nullable [T]).
   /// If [distinct] is true, values equal (==) to the current one are ignored.
-  EventStream(T initialValue, {super.distinct}) {
+  EventStream(T initialValue, {this.distinct = false}) {
     _setValue(initialValue);
   }
 
   /// Creates an [EventStream] with no value, until the first value or error is emitted.
   /// If [distinct] is true, values equal (==) to the current one are ignored.
-  EventStream.empty({super.distinct});
+  EventStream.empty({this.distinct = false});
 
   /// Creates a [EventStream] from a [Stream].
   /// Data emitted by [stream] will also be emitted by this [EventStream].
@@ -147,55 +184,34 @@ class EventStream<T> extends ValueStream<T> {
   /// If [distinct] is true, values equal (==) to the current one are ignored.
   factory EventStream.fromStream(Stream<T> stream, {T? initialValue, bool distinct}) = EventStream<T>._fromStream;
 
-  EventStream._fromStream(Stream<T> stream, {Object? initialValue = _unset, bool? distinct}) : super(distinct: distinct ?? false) {
+  /// Target of the [EventStream.fromStream] factory.
+  /// An omitted [initialValue] (empty stream) must be told apart from an explicit null (null value, for a nullable [T]),
+  /// which a `T?` parameter cannot do. So here it defaults to the private [_unset] marker, and is typed [Object?].
+  /// The factory keeps the precise `T?` type in the public signature. [distinct] is nullable because the factory
+  /// declares no default value: it is up to this constructor to apply the default.
+  EventStream._fromStream(Stream<T> stream, {Object? initialValue = _unset, bool? distinct}) : distinct = distinct ?? false {
     if (!identical(initialValue, _unset) && (initialValue != null || isNullable<T>())) {
       _setValue(initialValue as T);
     }
     _fromStreamSubscription = stream.listen(add, onError: addError);
   }
 
-  StreamSubscription<T>? _fromStreamSubscription;
-
-  EventSnapshot<T> _latestSnapshot = const EventSnapshot.nothing();
+  @override
+  final bool distinct;
 
   @override
-  void _setValue(T data) => _latestSnapshot = EventSnapshot.withData(data);
-
-  /// May be null if no value has been emitted yet, or if last emitted value is an error
-  @override
-  T? get valueOrNull => _latestSnapshot.value;
+  EventSnapshot<T> _snapshot = const EventSnapshot.nothing();
 
   @override
-  bool get hasValue => _latestSnapshot.hasValue;
-
-  /// Latest emitted error, or null if last emitted value is not an error.
-  Object? get error => _latestSnapshot.error;
-
-  /// Whether last emitted value is an error.
-  /// In which case [error] is not null.
-  bool get hasError => _latestSnapshot.hasError;
+  void _setValue(T data) => _snapshot = EventSnapshot.withData(data);
 
   /// Sends or enqueues an error event.
   /// Ignored if the stream is closed.
   void addError(Object error, [StackTrace? stackTrace]) {
     if (_controller.isClosed) return;
 
-    _latestSnapshot = EventSnapshot.withError(error, stackTrace);
+    _snapshot = EventSnapshot.withError(error, stackTrace);
     _controller.addError(error, stackTrace);
-  }
-
-  /// Adds a subscription to this stream.
-  ///
-  /// Returns a [StreamSubscription] which handles events from this stream using the provided [onData], [onError] and [onDone] handlers.
-  /// The handlers can be changed on the subscription, but they start out as the provided functions.
-  @override
-  StreamSubscription<T> listen(void Function(T data)? onData, {Function? onError, void Function()? onDone}) => _controller.stream.listen(onData, onError: onError, onDone: onDone);
-
-  @override
-  Future<void> close() {
-    _fromStreamSubscription?.cancel();
-    _fromStreamSubscription = null;
-    return super.close();
   }
 }
 
