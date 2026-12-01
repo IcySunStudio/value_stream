@@ -1,4 +1,7 @@
 ## 2.0.0
+* New: `map()` on `DataStreamView` and `EventStreamView`, to get a view of a stream with converted values. The view has no state of its own: its value is never stale, it subscribes to the source only when listened, and it is closed with the source. `convert` must be pure and cheap.
+* New: `asView` getter on `DataStream` and `EventStream`, to expose a stream as a read-only view with the right type inferred.
+* `ValueStreamView`, `DataStreamView` and `EventStreamView` are sealed: they cannot be extended or implemented outside of this package.
 * BREAKING: `ValueStream` is now a mixin, applied to `DataStream` and `EventStream`: it can no longer be extended. It is still usable as a type to accept any writable stream.
 * New: read-only `ValueStreamView`, `DataStreamView` and `EventStreamView`, which `DataStream` and `EventStream` extend. Use them to expose a stream without allowing to add values.
 * BREAKING: `innerStream` is renamed `stream`.

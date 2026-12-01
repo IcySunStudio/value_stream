@@ -603,10 +603,300 @@ void main() {
       expect(writable.add(2), isTrue);
       expect(writable.valueOrNull, 2);
 
-      final ValueStreamView<int> readOnly = writable as ValueStreamView<int>;
+      final ValueStreamView<int> readOnly = writable;
       expect(readOnly.valueOrNull, 2);
 
       writable.close();
     });
+
+    test('asView returns the stream itself, typed as a read-only view', () {
+      final ds = DataStream(1);
+      final DataStreamView<int> dataView = ds.asView;
+      expect(identical(dataView, ds), isTrue);
+      ds.add(2);
+      expect(dataView.value, 2);
+
+      final es = EventStream(1);
+      final EventStreamView<int> eventView = es.asView;
+      expect(identical(eventView, es), isTrue);
+      es.addError(Error());
+      expect(eventView.hasError, isTrue);
+
+      ds.close();
+      es.close();
+    });
+  });
+
+  group('DataStreamView.map()', () {
+    test('value is computed from the source, even without listener', () {
+      final ds = DataStream(1);
+      final mapped = ds.map((v) => 'v$v');
+      expect(mapped.value, 'v1');
+      expect(mapped.valueOrNull, 'v1');
+      expect(mapped.hasValue, isTrue);
+
+      ds.add(2);
+      ds.add(3);
+      expect(mapped.value, 'v3');
+
+      ds.close();
+    });
+
+    test('stream emits mapped values', () async {
+      final ds = DataStream(1);
+      final mapped = ds.map((v) => 'v$v');
+      expect(await mapped.first, 'v1');
+
+      final values = <String>[];
+      final ss = mapped.listen(values.add);
+      final nextFuture = mapped.next;
+      ds.add(2);
+      ds.add(3);
+
+      expect(await nextFuture, 'v2');
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, ['v2', 'v3']);
+
+      ss.cancel();
+      ds.close();
+    });
+
+    test('convert is lazy and called once per version', () {
+      var calls = 0;
+      final ds = DataStream(1);
+      final mapped = ds.map((v) {
+        calls++;
+        return v * 2;
+      });
+      expect(calls, 0);
+
+      expect(mapped.value, 2);
+      expect(mapped.value, 2);
+      expect(calls, 1);
+
+      ds.add(2);
+      ds.add(3);
+      expect(calls, 1);
+      expect(mapped.value, 6);
+      expect(mapped.value, 6);
+      expect(calls, 2);
+
+      ds.close();
+    });
+
+    test('adding the same mutated instance recomputes the value', () {
+      final list = [1];
+      final ds = DataStream(list);
+      final mapped = ds.map((l) => l.length);
+      expect(mapped.value, 1);
+
+      list.add(2);
+      ds.add(list);
+      expect(mapped.value, 2);
+
+      ds.close();
+    });
+
+    test('a value ignored by distinct does not recompute the value', () {
+      var calls = 0;
+      final ds = DataStream(1, distinct: true);
+      final mapped = ds.map((v) {
+        calls++;
+        return v;
+      });
+      expect(mapped.value, 1);
+
+      expect(ds.add(1), isFalse);
+      expect(mapped.value, 1);
+      expect(calls, 1);
+
+      ds.close();
+    });
+
+    test('is closed when the source is closed', () async {
+      final ds = DataStream(1);
+      final mapped = ds.map((v) => v);
+      expect(mapped.isClosed, isFalse);
+
+      var done = false;
+      mapped.listen((_) {}, onDone: () => done = true);
+
+      ds.close();
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(mapped.isClosed, isTrue);
+      expect(done, isTrue);
+    });
+
+    test('can be chained', () async {
+      var calls1 = 0, calls2 = 0;
+      final ds = DataStream(1);
+      final chained = ds.map((v) {
+        calls1++;
+        return v + 1;
+      }).map((v) {
+        calls2++;
+        return v * 10;
+      });
+      expect(chained.value, 20);
+      expect(chained.value, 20);
+      expect((calls1, calls2), (1, 1));
+
+      final values = <int>[];
+      final ss = chained.listen(values.add);
+      ds.add(2);
+      expect(chained.value, 30);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [30]);
+
+      ss.cancel();
+      ds.close();
+      expect(chained.isClosed, isTrue);
+    });
+
+    test('stream is the same instance on each access', () {
+      final ds = DataStream(1);
+      final mapped = ds.map((v) => v);
+      expect(identical(mapped.stream, mapped.stream), isTrue);
+      ds.close();
+    });
+
+    test('views are equal if they have the same source and convert function', () {
+      final ds = DataStream(1);
+      final other = DataStream(1);
+
+      expect(ds.map(_describe), ds.map(_describe));
+      expect(ds.map(_describe).hashCode, ds.map(_describe).hashCode);
+      expect(ds.map(_describe), isNot(other.map(_describe)));
+      expect(ds.map(_describe), isNot(ds.map((v) => 'v$v')));
+
+      ds.close();
+      other.close();
+    });
+  });
+
+  group('EventStreamView.map()', () {
+    test('state is computed from the source, even without listener', () {
+      final es = EventStream<int>.empty();
+      final mapped = es.map((v) => 'v$v');
+      expect(mapped.hasValue, isFalse);
+      expect(mapped.valueOrNull, isNull);
+      expect(mapped.hasError, isFalse);
+
+      es.add(1);
+      expect(mapped.hasValue, isTrue);
+      expect(mapped.valueOrNull, 'v1');
+
+      es.add(2);
+      expect(mapped.valueOrNull, 'v2');
+
+      es.close();
+    });
+
+    test('errors are forwarded, and replaced by the next value', () async {
+      final es = EventStream(1);
+      final mapped = es.map((v) => 'v$v');
+
+      final values = <String>[];
+      final errors = <Object>[];
+      final ss = mapped.listen(values.add, onError: errors.add);
+
+      final error = Error();
+      es.addError(error);
+      expect(mapped.hasError, isTrue);
+      expect(mapped.error, same(error));
+      expect(mapped.hasValue, isFalse);
+
+      es.add(2);
+      expect(mapped.hasError, isFalse);
+      expect(mapped.valueOrNull, 'v2');
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, ['v2']);
+      expect(errors, [error]);
+
+      ss.cancel();
+      es.close();
+    });
+
+    test('an exception thrown by convert becomes an error', () async {
+      final es = EventStream(1);
+      final mapped = es.map((v) {
+        if (v == 2) throw StateError('invalid');
+        return v;
+      });
+      expect(mapped.valueOrNull, 1);
+
+      final values = <int>[];
+      final errors = <Object>[];
+      final ss = mapped.listen(values.add, onError: errors.add);
+
+      es.add(2);
+      expect(mapped.hasError, isTrue);
+      expect(mapped.error, isA<StateError>());
+      expect(mapped.hasValue, isFalse);
+
+      es.add(3);
+      expect(mapped.hasError, isFalse);
+      expect(mapped.valueOrNull, 3);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [3]);
+      expect(errors, [isA<StateError>()]);
+
+      ss.cancel();
+      es.close();
+    });
+
+    test('convert is lazy and called once per version', () {
+      var calls = 0;
+      final es = EventStream(1);
+      final mapped = es.map((v) {
+        calls++;
+        return v * 2;
+      });
+      expect(calls, 0);
+
+      expect(mapped.valueOrNull, 2);
+      expect(mapped.hasValue, isTrue);
+      expect(calls, 1);
+
+      es.add(2);
+      es.addError(Error());
+      es.add(3);
+      expect(calls, 1);
+      expect(mapped.valueOrNull, 6);
+      expect(calls, 2);
+
+      es.close();
+    });
+
+    test('is closed when the source is closed, and can be chained', () async {
+      final es = EventStream(1);
+      final chained = es.map((v) => v + 1).map((v) => v * 10);
+      expect(chained.valueOrNull, 20);
+
+      es.add(2);
+      expect(chained.valueOrNull, 30);
+
+      var done = false;
+      chained.listen((_) {}, onDone: () => done = true);
+      es.close();
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(chained.isClosed, isTrue);
+      expect(done, isTrue);
+    });
+
+    test('views are equal if they have the same source and convert function', () {
+      final es = EventStream(1);
+
+      expect(es.map(_describe), es.map(_describe));
+      expect(es.map(_describe).hashCode, es.map(_describe).hashCode);
+      expect(es.map(_describe), isNot(es.map((v) => 'v$v')));
+
+      es.close();
+    });
   });
 }
+
+String _describe(int value) => 'v$value';

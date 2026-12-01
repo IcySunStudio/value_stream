@@ -1,10 +1,12 @@
 import 'dart:async';
 
+part 'value_stream_mapped_views.dart';
+
 /// Whether the specified type is nullable.
 bool isNullable<T>() => null is T;
 
 /// Abstract read-only base class for a broadcast [Stream] with access to the latest emitted value.
-abstract class ValueStreamView<T> {
+sealed class ValueStreamView<T> {
   /// The underlying broadcast [Stream].
   Stream<T> get stream;
 
@@ -14,6 +16,9 @@ abstract class ValueStreamView<T> {
   /// Whether a value is currently available.
   /// Distinguishes "no value yet" from "current value is null".
   bool get hasValue;
+
+  /// Changes each time the state of the stream changes. Allows views to cache what they compute from it.
+  int get _version;
 
   /// Adds a subscription to this stream.
   ///
@@ -55,6 +60,9 @@ mixin ValueStream<T> on ValueStreamView<T> implements Sink<T> {
 
   StreamSubscription<T>? _fromStreamSubscription;
 
+  @override
+  int _version = 0;
+
   /// Whether a value equal (==) to the current one is ignored by [add].
   /// Note that adding the same instance again after mutating it is ignored too.
   bool get distinct;
@@ -69,6 +77,7 @@ mixin ValueStream<T> on ValueStreamView<T> implements Sink<T> {
     if (distinct && hasValue && data == valueOrNull) return false;
 
     _setValue(data);
+    _version++;
     _controller.add(data);
     return true;
   }
@@ -93,7 +102,7 @@ mixin ValueStream<T> on ValueStreamView<T> implements Sink<T> {
 
 /// A read-only broadcast [Stream] with access to the latest emitted value.
 /// Does explicitly NOT handle errors to provide a direct and simple access to the [value].
-abstract class DataStreamView<T> extends ValueStreamView<T> {
+sealed class DataStreamView<T> extends ValueStreamView<T> {
   /// Latest emitted value.
   T get value;
 
@@ -105,6 +114,16 @@ abstract class DataStreamView<T> extends ValueStreamView<T> {
 
   @override
   Future<T> get first => Future.value(value);
+
+  /// Returns a view of this stream with each value transformed by [convert].
+  ///
+  /// The returned view has no state of its own: [DataStreamView.value] is always computed from the current value of this stream
+  /// (and cached until it changes), and the stream subscribes to this stream only while it has listeners.
+  /// It is closed when this stream is closed.
+  ///
+  /// [convert] must be pure and cheap, as it may be called several times for the same value (once per listener and per event, and when [value] is read).
+  /// It should not throw, as this stream does not handle errors: use [EventStreamView.map] if the conversion can fail.
+  DataStreamView<R> map<R>(R Function(T value) convert) => _MappedDataStreamView<T, R>(this, convert);
 }
 
 /// A broadcast [Stream] with access to the latest emitted value.
@@ -136,10 +155,14 @@ class DataStream<T> extends DataStreamView<T> with ValueStream<T> {
 
   @override
   T get value => _latestValue;
+
+  /// This stream as a read-only [DataStreamView].
+  /// Useful to expose a stream without letting consumers write to it, with the right type inferred.
+  DataStreamView<T> get asView => this;
 }
 
 /// A read-only broadcast [Stream] with access to the latest emitted value, with error handling.
-abstract class EventStreamView<T> extends ValueStreamView<T> {
+sealed class EventStreamView<T> extends ValueStreamView<T> {
   EventSnapshot<T> get _snapshot;
 
   /// May be null if no value has been emitted yet, or if last emitted value is an error
@@ -162,6 +185,16 @@ abstract class EventStreamView<T> extends ValueStreamView<T> {
   /// The handlers can be changed on the subscription, but they start out as the provided functions.
   @override
   StreamSubscription<T> listen(void Function(T data)? onData, {Function? onError, void Function()? onDone}) => stream.listen(onData, onError: onError, onDone: onDone);
+
+  /// Returns a view of this stream with each value transformed by [convert]. Errors are forwarded as is.
+  ///
+  /// The returned view has no state of its own: it is always computed from the current state of this stream
+  /// (and cached until it changes), and the stream subscribes to this stream only while it has listeners.
+  /// It is closed when this stream is closed.
+  ///
+  /// [convert] must be pure and cheap, as it may be called several times for the same value (once per listener and per event, and when the state is read).
+  /// If [convert] throws, the exception is emitted as an error by the returned view (see [error]).
+  EventStreamView<R> map<R>(R Function(T value) convert) => _MappedEventStreamView<T, R>(this, convert);
 }
 
 /// A broadcast [Stream] with access to the latest emitted value, with error handling.
@@ -211,8 +244,13 @@ class EventStream<T> extends EventStreamView<T> with ValueStream<T> {
     if (_controller.isClosed) return;
 
     _snapshot = EventSnapshot.withError(error, stackTrace);
+    _version++;
     _controller.addError(error, stackTrace);
   }
+
+  /// This stream as a read-only [EventStreamView].
+  /// Useful to expose a stream without letting consumers write to it, with the right type inferred.
+  EventStreamView<T> get asView => this;
 }
 
 class EventSnapshot<T> {
