@@ -76,6 +76,23 @@ void main() {
       vs.close();
     });
 
+    test('stream emits the same events as listen()', () async {
+      final vs = DataStream(0);
+
+      final values = <int>[];
+      final ss = vs.stream.listen(values.add);
+
+      vs.add(1);
+      vs.add(2);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [1, 2]);
+      expect(vs.stream.isBroadcast, isTrue);
+
+      ss.cancel();
+      vs.close();
+    });
+
     test('add() is ignored when closed', () async {
       final vs = DataStream<int?>(0);
       expect(vs.value, 0);
@@ -283,6 +300,27 @@ void main() {
       await Future.delayed(const Duration(milliseconds: 1));
       expect(values, [1, 2, 3]);
       expect(es.valueOrNull, 3);
+
+      ss.cancel();
+      es.close();
+    });
+
+    test('stream emits the same events as listen()', () async {
+      final es = EventStream(0);
+
+      final values = <int>[];
+      final errors = <Object>[];
+      final ss = es.stream.listen(values.add, onError: errors.add);
+
+      es.add(1);
+      final error = Error();
+      es.addError(error);
+      es.add(2);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [1, 2]);
+      expect(errors, [error]);
+      expect(es.stream.isBroadcast, isTrue);
 
       ss.cancel();
       es.close();

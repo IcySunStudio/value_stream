@@ -43,13 +43,13 @@ abstract class ValueStream<T> implements Sink<T> {
   /// The handlers can be changed on the subscription, but they start out as the provided functions.
   StreamSubscription<T> listen(void Function(T data)? onData, {void Function()? onDone});
 
-  /// Internal stream.
-  Stream<T> get innerStream => _controller.stream;
+  /// The underlying broadcast [Stream].
+  Stream<T> get stream => _controller.stream;
 
   /// The first element of this stream.
   /// Returns last emitted value if available, or waits for the first element to come.
   /// May throw, if first value is an error.
-  Future<T> get first => hasValue ? Future.value(valueOrNull) : innerStream.first;
+  Future<T> get first => hasValue ? Future.value(valueOrNull) : stream.first;
 
   /// Waits for the next element emitted by this stream, and returns it.
   /// If the stream emits an error, it will be propagated to the returned future.
@@ -57,7 +57,7 @@ abstract class ValueStream<T> implements Sink<T> {
   Future<T> get next {
     final completer = Completer<T>();
     StreamSubscription? subscription;
-    subscription = innerStream.listen((data) {
+    subscription = stream.listen((data) {
       subscription?.cancel();
       completer.complete(data);
     }, onError: (e, s) {

@@ -1,4 +1,5 @@
 ## 2.0.0
+* BREAKING: `innerStream` is renamed `stream`.
 * BREAKING: `add()` no longer has `skipIfClosed` and `skipNull` parameters. Adding to a closed stream is now always ignored (`add()` returns false, `addError()` does nothing) instead of throwing. Replace `skipNull: true` with a null check on the caller side.
 * BREAKING: `add()` no longer has a `skipSame` parameter. Pass `distinct: true` to the stream constructor instead, so that values equal (`==`) to the current one are always ignored. Beware that adding the same instance again after mutating it is then ignored too.
 * BREAKING: `EventStream`'s initial value is no longer optional. Use `EventStream(value)` for a stream with a value (even `null`), and the new `EventStream.empty()` for a stream with no value yet. Previously, `EventStream<T?>()` started with a `null` value.
