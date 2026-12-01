@@ -52,29 +52,36 @@ class _MappedEventStreamView<S, T> extends EventStreamView<T> {
   late EventSnapshot<T> _cachedSnapshot;
 
   @override
-  EventSnapshot<T> get _snapshot {
+  EventSnapshot<T> get snapshot {
     final version = _source._version;
     if (_cachedVersion != version) {
-      _cachedSnapshot = _convertSnapshot(_source._snapshot);
+      _cachedSnapshot = _convertSnapshot(_source.snapshot);
       _cachedVersion = version;
     }
     return _cachedSnapshot;
   }
 
   EventSnapshot<T> _convertSnapshot(EventSnapshot<S> snapshot) {
-    if (snapshot.hasError) return EventSnapshot.withError(snapshot.error!, snapshot.stackTrace);
-    if (!snapshot.hasValue) return const EventSnapshot.nothing();
-
-    try {
-      return EventSnapshot.withData(_convert(snapshot.value as S));
-    } catch (error, stackTrace) {
-      return EventSnapshot.withError(error, stackTrace);
+    switch (snapshot) {
+      case EventEmpty():
+        return const EventEmpty();
+      case EventError(:final error, :final stackTrace):
+        return EventError(error, stackTrace);
+      case EventValue(:final value):
+        try {
+          return EventValue(_convert(value));
+        } catch (error, stackTrace) {
+          return EventError(error, stackTrace);
+        }
     }
   }
 
   /// Late final, to always return the same [Stream] instance, as widgets compare them.
   @override
   late final Stream<T> stream = _source.stream.map(_convert);
+
+  @override
+  late final Stream<EventSnapshot<T>> snapshots = _source.snapshots.map(_convertSnapshot);
 
   @override
   bool get isClosed => _source.isClosed;

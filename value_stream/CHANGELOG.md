@@ -1,4 +1,7 @@
 ## 2.0.0
+* BREAKING: `EventSnapshot` is now a sealed class, with the `EventEmpty`, `EventValue` and `EventError` subclasses. Its `nothing`, `withData` and `withError` constructors are removed.
+* New: `EventStream.clear()` resets the stream to its empty state (no value and no error), e.g. to display a loader again before refreshing.
+* New: `EventStreamView.snapshot` is the current state, and `EventStreamView.snapshots` emits it each time it changes, including on `clear()`, which `stream` does not notify.
 * New: `map()` on `DataStreamView` and `EventStreamView`, to get a view of a stream with converted values. The view has no state of its own: its value is never stale, it subscribes to the source only when listened, and it is closed with the source. `convert` must be pure and cheap.
 * New: `asView` getter on `DataStream` and `EventStream`, to expose a stream as a read-only view with the right type inferred.
 * `ValueStreamView`, `DataStreamView` and `EventStreamView` are sealed: they cannot be extended or implemented outside of this package.

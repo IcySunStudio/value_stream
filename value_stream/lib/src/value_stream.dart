@@ -163,21 +163,35 @@ class DataStream<T> extends DataStreamView<T> with ValueStream<T> {
 
 /// A read-only broadcast [Stream] with access to the latest emitted value, with error handling.
 sealed class EventStreamView<T> extends ValueStreamView<T> {
-  EventSnapshot<T> get _snapshot;
+  /// Current state of the stream: empty, a value or an error.
+  EventSnapshot<T> get snapshot;
+
+  /// Emits the new [snapshot] each time the state of the stream changes.
+  ///
+  /// While [stream] tells what happens (values and errors), [snapshots] tells where the stream stands:
+  /// it also notifies when the stream is cleared (see [EventStream.clear]), which [stream] cannot do.
+  /// The current state is not emitted when subscribing: read [snapshot] first, then listen.
+  Stream<EventSnapshot<T>> get snapshots;
 
   /// May be null if no value has been emitted yet, or if last emitted value is an error
   @override
-  T? get valueOrNull => _snapshot.value;
+  T? get valueOrNull => switch (snapshot) {
+    EventValue(:final value) => value,
+    _ => null,
+  };
 
   @override
-  bool get hasValue => _snapshot.hasValue;
+  bool get hasValue => snapshot is EventValue<T>;
 
   /// Latest emitted error, or null if last emitted value is not an error.
-  Object? get error => _snapshot.error;
+  Object? get error => switch (snapshot) {
+    EventError(:final error) => error,
+    _ => null,
+  };
 
   /// Whether last emitted value is an error.
   /// In which case [error] is not null.
-  bool get hasError => _snapshot.hasError;
+  bool get hasError => snapshot is EventError<T>;
 
   /// Adds a subscription to this stream.
   ///
@@ -232,20 +246,52 @@ class EventStream<T> extends EventStreamView<T> with ValueStream<T> {
   @override
   final bool distinct;
 
-  @override
-  EventSnapshot<T> _snapshot = const EventSnapshot.nothing();
+  EventSnapshot<T> _snapshot = const EventEmpty();
+
+  final _snapshotsController = StreamController<EventSnapshot<T>>.broadcast();
 
   @override
-  void _setValue(T data) => _snapshot = EventSnapshot.withData(data);
+  EventSnapshot<T> get snapshot => _snapshot;
+
+  @override
+  Stream<EventSnapshot<T>> get snapshots => _snapshotsController.stream;
+
+  @override
+  void _setValue(T data) => _snapshot = EventValue(data);
+
+  @override
+  bool add(T data) {
+    final added = super.add(data);
+    if (added) _snapshotsController.add(_snapshot);
+    return added;
+  }
 
   /// Sends or enqueues an error event.
   /// Ignored if the stream is closed.
   void addError(Object error, [StackTrace? stackTrace]) {
     if (_controller.isClosed) return;
 
-    _snapshot = EventSnapshot.withError(error, stackTrace);
+    _snapshot = EventError(error, stackTrace);
     _version++;
     _controller.addError(error, stackTrace);
+    _snapshotsController.add(_snapshot);
+  }
+
+  /// Resets the stream to its empty state: no value and no error, as just after [EventStream.empty].
+  /// Ignored if the stream is closed or already empty.
+  ///
+  /// [stream] does not emit anything for it: listen to [snapshots] to be notified.
+  void clear() {
+    if (_controller.isClosed || _snapshot is EventEmpty) return;
+
+    _snapshot = const EventEmpty();
+    _version++;
+    _snapshotsController.add(_snapshot);
+  }
+
+  @override
+  Future<void> close() async {
+    await Future.wait([super.close(), _snapshotsController.close()]);
   }
 
   /// This stream as a read-only [EventStreamView].
@@ -253,18 +299,29 @@ class EventStream<T> extends EventStreamView<T> with ValueStream<T> {
   EventStreamView<T> get asView => this;
 }
 
-class EventSnapshot<T> {
-  const EventSnapshot._(this.value, this.hasValue, this.error, this.stackTrace);
-  const EventSnapshot.nothing(): this._(null, false, null, null);
-  const EventSnapshot.withData(T data): this._(data, true, null, null);
-  const EventSnapshot.withError(Object error, [StackTrace? stackTrace]): this._(null, false, error, stackTrace);
+/// State of an [EventStreamView]: either [EventEmpty], an [EventValue] or an [EventError].
+sealed class EventSnapshot<T> {
+  const EventSnapshot();
+}
 
-  final T? value;
-  final bool hasValue;
+/// No value and no error yet (or anymore).
+final class EventEmpty<T> extends EventSnapshot<T> {
+  const EventEmpty();
+}
 
-  final Object? error;
+/// A value is available. It may be null if [T] is nullable.
+final class EventValue<T> extends EventSnapshot<T> {
+  const EventValue(this.value);
+
+  final T value;
+}
+
+/// The last event is an error.
+final class EventError<T> extends EventSnapshot<T> {
+  const EventError(this.error, [this.stackTrace]);
+
+  final Object error;
   final StackTrace? stackTrace;
-  bool get hasError => error != null;
 }
 
 /// Marks an omitted argument, to distinguish it from an explicit null.

@@ -896,6 +896,201 @@ void main() {
 
       es.close();
     });
+
+    test('snapshot and snapshots are converted, and follow clear()', () async {
+      final es = EventStream(1);
+      final mapped = es.map((v) {
+        if (v == 3) throw StateError('invalid');
+        return 'v$v';
+      });
+      expect(mapped.snapshot, isA<EventValue<String>>().having((s) => s.value, 'value', 'v1'));
+
+      final snapshots = <EventSnapshot<String>>[];
+      final ss = mapped.snapshots.listen(snapshots.add);
+
+      es.add(2);
+      es.add(3);
+      es.clear();
+      es.addError(Error());
+
+      expect(mapped.snapshot, isA<EventError<String>>());
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(snapshots, [
+        isA<EventValue<String>>().having((s) => s.value, 'value', 'v2'),
+        isA<EventError<String>>().having((s) => s.error, 'error', isA<StateError>()),
+        isA<EventEmpty<String>>(),
+        isA<EventError<String>>(),
+      ]);
+
+      es.clear();
+      expect(mapped.snapshot, isA<EventEmpty<String>>());
+      expect(mapped.hasValue, isFalse);
+      expect(mapped.hasError, isFalse);
+
+      ss.cancel();
+      es.close();
+    });
+  });
+
+  group('EventSnapshot', () {
+    test('each state only exposes its own data', () {
+      const nullValue = EventValue<int?>(null);
+      expect(nullValue.value, isNull);
+      expect(const EventValue(1).value, 1);
+
+      final error = Error();
+      final stackTrace = StackTrace.current;
+      final failure = EventError<int>(error, stackTrace);
+      expect(failure.error, same(error));
+      expect(failure.stackTrace, same(stackTrace));
+      expect(EventError<int>(error).stackTrace, isNull);
+    });
+
+    test('a null value is not the empty state', () {
+      const EventSnapshot<int?> nullValue = EventValue(null);
+      const EventSnapshot<int?> empty = EventEmpty();
+      expect(nullValue, isA<EventValue<int?>>());
+      expect(nullValue, isNot(isA<EventEmpty<int?>>()));
+      expect(empty, isNot(isA<EventValue<int?>>()));
+    });
+
+    test('a switch over the states is exhaustive', () {
+      String describe(EventSnapshot<int> snapshot) => switch (snapshot) {
+        EventEmpty() => 'empty',
+        EventValue(:final value) => 'value $value',
+        EventError(:final error) => 'error ${error.runtimeType}',
+      };
+
+      expect(describe(const EventEmpty()), 'empty');
+      expect(describe(const EventValue(1)), 'value 1');
+      expect(describe(EventError(StateError('x'))), 'error StateError');
+    });
+  });
+
+  group('EventStream clear() and snapshots', () {
+    test('snapshot reflects the current state', () {
+      final es = EventStream<int?>.empty();
+      expect(es.snapshot, isA<EventEmpty<int?>>());
+
+      es.add(null);
+      expect(es.snapshot, isA<EventValue<int?>>().having((s) => s.value, 'value', isNull));
+      expect(es.hasValue, isTrue);
+
+      es.addError(Error());
+      expect(es.snapshot, isA<EventError<int?>>());
+
+      es.clear();
+      expect(es.snapshot, isA<EventEmpty<int?>>());
+
+      es.close();
+    });
+
+    test('clear() resets to the empty state, from a value or an error', () async {
+      final es = EventStream(1);
+      es.clear();
+      expect(es.hasValue, isFalse);
+      expect(es.valueOrNull, isNull);
+
+      es.addError(Error());
+      expect(es.hasError, isTrue);
+      es.clear();
+      expect(es.hasError, isFalse);
+      expect(es.error, isNull);
+
+      final firstFuture = es.first;
+      es.add(2);
+      expect(await firstFuture, 2);
+
+      es.close();
+    });
+
+    test('clear() is ignored when closed or already empty', () async {
+      final empty = EventStream<int>.empty();
+      final snapshots = <EventSnapshot<int>>[];
+      final ss = empty.snapshots.listen(snapshots.add);
+      empty.clear();
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(snapshots, isEmpty);
+      ss.cancel();
+      empty.close();
+
+      final closed = EventStream(1);
+      closed.close();
+      closed.clear();
+      expect(closed.valueOrNull, 1);
+    });
+
+    test('stream does not see clear()', () async {
+      final es = EventStream(1);
+      final values = <int>[];
+      final errors = <Object>[];
+      final ss = es.stream.listen(values.add, onError: errors.add);
+
+      es.clear();
+      es.add(2);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [2]);
+      expect(errors, isEmpty);
+
+      ss.cancel();
+      es.close();
+    });
+
+    test('snapshots emits the state after each change', () async {
+      final es = EventStream<int>.empty(distinct: true);
+      final snapshots = <EventSnapshot<int>>[];
+      final ss = es.snapshots.listen(snapshots.add);
+
+      final error = Error();
+      es.add(1);
+      es.add(1);
+      es.addError(error);
+      es.clear();
+      es.clear();
+      es.add(2);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(snapshots, [
+        isA<EventValue<int>>().having((s) => s.value, 'value', 1),
+        isA<EventError<int>>().having((s) => s.error, 'error', same(error)),
+        isA<EventEmpty<int>>(),
+        isA<EventValue<int>>().having((s) => s.value, 'value', 2),
+      ]);
+
+      ss.cancel();
+      es.close();
+    });
+
+    test('snapshots does not emit the current state when subscribing', () async {
+      final es = EventStream(1);
+      final snapshots = <EventSnapshot<int>>[];
+      final ss = es.snapshots.listen(snapshots.add);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(snapshots, isEmpty);
+
+      ss.cancel();
+      es.close();
+    });
+
+    test('snapshots is done when the stream is closed, and nothing is emitted after', () async {
+      final es = EventStream(1);
+      var done = false;
+      final snapshots = <EventSnapshot<int>>[];
+      es.snapshots.listen(snapshots.add, onDone: () => done = true);
+
+      await es.close();
+      es.add(2);
+      es.addError(Error());
+      es.clear();
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(done, isTrue);
+      expect(snapshots, isEmpty);
+      expect(es.snapshot, isA<EventValue<int>>());
+    });
   });
 }
 
