@@ -30,46 +30,16 @@ class DataStreamBuilder<T> extends StatefulWidget {
   State<DataStreamBuilder<T>> createState() => _DataStreamBuilderState<T>();
 }
 
-class _DataStreamBuilderState<T> extends State<DataStreamBuilder<T>> {
-  StreamSubscription<T>? _subscription;
+class _DataStreamBuilderState<T> extends _StreamViewState<DataStreamBuilder<T>> {
+  @override
+  ValueStreamView<T> get view => widget.stream;
 
   @override
-  void initState() {
-    super.initState();
-    _subscribe();
-  }
-
-  @override
-  void didUpdateWidget(DataStreamBuilder<T> oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.stream != widget.stream) {
-      _unsubscribe();
-      _subscribe();
-    }
-  }
+  Stream<T> get events => widget.stream.stream;
 
   @override
   Widget build(BuildContext context) => widget.builder(context, widget.stream.value);
-
-  @override
-  void dispose() {
-    _unsubscribe();
-    super.dispose();
-  }
-
-  /// The value is read at each build, so it is always up to date: events are only used to know when to rebuild.
-  void _subscribe() {
-    _subscription = widget.stream.listen((_) {
-      if (mounted) setState(() {});
-    });
-  }
-
-  void _unsubscribe() {
-    _subscription?.cancel();
-    _subscription = null;
-  }
 }
-
 
 /// Signature for strategies that build widgets based on the state of an [EventStreamView]
 typedef EventWidgetBuilder<T> = Widget Function(BuildContext context, EventSnapshot<T> snapshot);
@@ -101,8 +71,30 @@ class EventStreamBuilder<T> extends StatefulWidget {
   State<EventStreamBuilder<T>> createState() => _EventStreamBuilderState<T>();
 }
 
-class _EventStreamBuilderState<T> extends State<EventStreamBuilder<T>> {
-  StreamSubscription<EventSnapshot<T>>? _subscription;
+class _EventStreamBuilderState<T> extends _StreamViewState<EventStreamBuilder<T>> {
+  @override
+  ValueStreamView<T> get view => widget.stream;
+
+  @override
+  Stream<EventSnapshot<T>> get events => widget.stream.snapshots;
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, widget.stream.snapshot);
+}
+
+/// State of a widget that displays a [ValueStreamView] and rebuilds each time its state changes.
+///
+/// What to display is read from the [view] at each build, so it is always up to date: events are only used to know when to rebuild.
+/// The [view] is listened to again when it changes (compared with `==`).
+abstract class _StreamViewState<W extends StatefulWidget> extends State<W> {
+  /// The view displayed by [widget].
+  ValueStreamView<Object?> get view;
+
+  /// The events of [view] that mean that its state may have changed.
+  Stream<Object?> get events;
+
+  late ValueStreamView<Object?> _listenedView;
+  StreamSubscription<Object?>? _subscription;
 
   @override
   void initState() {
@@ -111,16 +103,13 @@ class _EventStreamBuilderState<T> extends State<EventStreamBuilder<T>> {
   }
 
   @override
-  void didUpdateWidget(EventStreamBuilder<T> oldWidget) {
+  void didUpdateWidget(W oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.stream != widget.stream) {
+    if (view != _listenedView) {
       _unsubscribe();
       _subscribe();
     }
   }
-
-  @override
-  Widget build(BuildContext context) => widget.builder(context, widget.stream.snapshot);
 
   @override
   void dispose() {
@@ -128,9 +117,9 @@ class _EventStreamBuilderState<T> extends State<EventStreamBuilder<T>> {
     super.dispose();
   }
 
-  /// The snapshot is read at each build, so it is always up to date: events are only used to know when to rebuild.
   void _subscribe() {
-    _subscription = widget.stream.snapshots.listen((_) {
+    _listenedView = view;
+    _subscription = events.listen((_) {
       if (mounted) setState(() {});
     });
   }
