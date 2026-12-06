@@ -11,7 +11,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  value_stream: ^1.0.0
+  value_stream: ^2.0.0
 
 dev_dependencies:
   flutter_test:
