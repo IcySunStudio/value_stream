@@ -76,7 +76,24 @@ void main() {
       vs.close();
     });
 
-    test('add() arguments', () async {
+    test('stream emits the same events as listen()', () async {
+      final vs = DataStream(0);
+
+      final values = <int>[];
+      final ss = vs.stream.listen(values.add);
+
+      vs.add(1);
+      vs.add(2);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [1, 2]);
+      expect(vs.stream.isBroadcast, isTrue);
+
+      ss.cancel();
+      vs.close();
+    });
+
+    test('add() is ignored when closed', () async {
       final vs = DataStream<int?>(0);
       expect(vs.value, 0);
 
@@ -85,25 +102,47 @@ void main() {
 
       vs.add(1);
       vs.add(1);
-      vs.add(1, skipSame: true);
-      vs.add(1);
-
       vs.add(null);
-      vs.add(null, skipNull: true);
       vs.add(null);
-
-      vs.add(2, skipIfClosed: true);
-      vs.add(3, skipIfClosed: true, skipNull: true, skipSame: true);
+      vs.add(3);
 
       vs.close();
-      expect(vs.add(4, skipIfClosed: true), isFalse);
-      expect(() => vs.add(4), throwsA(isA<Error>()));
+      expect(vs.add(4), isFalse);
 
       await Future.delayed(const Duration(milliseconds: 1));
-      expect(values, [1, 1, 1, null, null, 2, 3]);
+      expect(values, [1, 1, null, null, 3]);
       expect(vs.value, 3);
 
       ss.cancel();
+    });
+
+    test('distinct ignores values equal to the current one', () async {
+      final vs = DataStream<int?>(0, distinct: true);
+      expect(vs.distinct, isTrue);
+
+      final values = <int?>[];
+      final ss = vs.listen(values.add);
+
+      expect(vs.add(0), isFalse);
+      expect(vs.add(1), isTrue);
+      expect(vs.add(1), isFalse);
+      expect(vs.add(null), isTrue);
+      expect(vs.add(null), isFalse);
+      expect(vs.add(1), isTrue);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [1, null, 1]);
+      expect(vs.value, 1);
+
+      ss.cancel();
+      vs.close();
+    });
+
+    test('values are not distinct by default', () async {
+      final vs = DataStream(0);
+      expect(vs.distinct, isFalse);
+      expect(vs.add(0), isTrue);
+      expect(vs.add(0), isTrue);
       vs.close();
     });
 
@@ -175,6 +214,23 @@ void main() {
       await Future.delayed(const Duration(milliseconds: 1));
       expect(ds.isClosed, isTrue);
       expect(sc.isClosed, isFalse);
+    });
+
+    test('fromStream with distinct', () async {
+      final sc = StreamController<int>();
+      final ds = DataStream.fromStream(sc.stream, 42, distinct: true);
+
+      final values = <int>[];
+      final ss = ds.listen(values.add);
+
+      sc.add(42);
+      sc.add(1);
+      sc.add(1);
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [1]);
+
+      ss.cancel();
+      ds.close();
     });
   });
 
@@ -249,7 +305,28 @@ void main() {
       es.close();
     });
 
-    test('add() arguments', () async {
+    test('stream emits the same events as listen()', () async {
+      final es = EventStream(0);
+
+      final values = <int>[];
+      final errors = <Object>[];
+      final ss = es.stream.listen(values.add, onError: errors.add);
+
+      es.add(1);
+      final error = Error();
+      es.addError(error);
+      es.add(2);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [1, 2]);
+      expect(errors, [error]);
+      expect(es.stream.isBroadcast, isTrue);
+
+      ss.cancel();
+      es.close();
+    });
+
+    test('add() is ignored when closed', () async {
       final es = EventStream<int?>(0);
       expect(es.valueOrNull, 0);
 
@@ -258,26 +335,106 @@ void main() {
 
       es.add(1);
       es.add(1);
-      es.add(1, skipSame: true);
-      es.add(1);
-
       es.add(null);
-      es.add(null, skipNull: true);
       es.add(null);
-
-      es.add(2, skipIfClosed: true);
-      es.add(3, skipIfClosed: true, skipNull: true, skipSame: true);
+      es.add(3);
 
       es.close();
-      expect(es.add(4, skipIfClosed: true), isFalse);
-      expect(() => es.add(4), throwsA(isA<Error>()));
+      expect(es.add(4), isFalse);
 
       await Future.delayed(const Duration(milliseconds: 1));
-      expect(values, [1, 1, 1, null, null, 2, 3]);
+      expect(values, [1, 1, null, null, 3]);
       expect(es.valueOrNull, 3);
 
       ss.cancel();
+    });
+
+    test('distinct ignores values equal to the current one', () async {
+      final es = EventStream<int?>(0, distinct: true);
+      expect(es.distinct, isTrue);
+
+      final values = <int?>[];
+      final ss = es.listen(values.add);
+
+      expect(es.add(0), isFalse);
+      expect(es.add(1), isTrue);
+      expect(es.add(1), isFalse);
+      expect(es.add(null), isTrue);
+      expect(es.add(null), isFalse);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [1, null]);
+
+      ss.cancel();
       es.close();
+    });
+
+    test('distinct does not ignore null when stream is empty or in error', () {
+      final es = EventStream<int?>.empty(distinct: true);
+      expect(es.hasValue, isFalse);
+      expect(es.add(null), isTrue);
+      expect(es.add(null), isFalse);
+
+      es.addError(Error());
+      expect(es.hasValue, isFalse);
+      expect(es.add(null), isTrue);
+      expect(es.hasValue, isTrue);
+      expect(es.hasError, isFalse);
+
+      es.close();
+    });
+
+    test('orEmpty has the value if available, and no value otherwise', () {
+      const List<int>? missing = null;
+      final empty = EventStream<List<int>>.orEmpty(missing);
+      expect(empty.hasValue, isFalse);
+      expect(empty.snapshot, isA<EventEmpty<List<int>>>());
+
+      final withValue = EventStream<List<int>>.orEmpty([1, 2]);
+      expect(withValue.hasValue, isTrue);
+      expect(withValue.valueOrNull, [1, 2]);
+
+      empty.add([3]);
+      expect(empty.valueOrNull, [3]);
+
+      empty.close();
+      withValue.close();
+    });
+
+    test('orEmpty applies distinct', () {
+      final es = EventStream<int>.orEmpty(1, distinct: true);
+      expect(es.distinct, isTrue);
+      expect(es.add(1), isFalse);
+      expect(es.add(2), isTrue);
+      es.close();
+    });
+
+    test('orEmpty is rejected for a nullable type, where null would be ambiguous', () {
+      expect(() => EventStream<int?>.orEmpty(null), throwsA(isA<AssertionError>()));
+    });
+
+    test('empty has no value, unlike a nullable stream initialized with null', () {
+      final empty = EventStream<int?>.empty();
+      expect(empty.hasValue, isFalse);
+
+      final withNull = EventStream<int?>(null);
+      expect(withNull.hasValue, isTrue);
+      expect(withNull.valueOrNull, isNull);
+
+      empty.close();
+      withNull.close();
+    });
+
+    test('add() and addError() are ignored on a closed stream', () {
+      final es = EventStream(1);
+      es.close();
+
+      expect(es.add(2), isFalse);
+      expect(es.valueOrNull, 1);
+
+      es.addError(Error());
+      expect(es.hasError, isFalse);
+      expect(es.valueOrNull, 1);
     });
 
     test('updates error & value on addError() & add()', () {
@@ -296,7 +453,7 @@ void main() {
     });
 
     test('first getter waits for first emission when no initial value', () async {
-      final es = EventStream<int>();
+      final es = EventStream<int>.empty();
       expect(es.valueOrNull, isNull);
       final firstFuture = es.first;
       es.add(42);
@@ -330,7 +487,7 @@ void main() {
     });
 
     test('next getter', () async {
-      final es = EventStream();
+      final es = EventStream<int>.empty();
       expect(es.valueOrNull, isNull);
       var nextFuture = es.next;
       es.add(42);
@@ -375,5 +532,653 @@ void main() {
       expect(es.isClosed, isTrue);
       expect(sc.isClosed, isFalse);
     });
+
+    test('fromStream distinguishes an omitted initialValue from null', () {
+      final omitted = EventStream<int?>.fromStream(const Stream.empty());
+      expect(omitted.hasValue, isFalse);
+
+      final withNull = EventStream<int?>.fromStream(const Stream.empty(), initialValue: null);
+      expect(withNull.hasValue, isTrue);
+      expect(withNull.valueOrNull, isNull);
+
+      final withValue = EventStream<int>.fromStream(const Stream.empty(), initialValue: 3);
+      expect(withValue.valueOrNull, 3);
+
+      final nullOnNonNullable = EventStream<int>.fromStream(const Stream.empty(), initialValue: null);
+      expect(nullOnNonNullable.hasValue, isFalse);
+
+      omitted.close();
+      withNull.close();
+      withValue.close();
+      nullOnNonNullable.close();
+    });
+
+    test('fromStream with distinct', () async {
+      final sc = StreamController<int>();
+      final es = EventStream.fromStream(sc.stream, initialValue: 42, distinct: true);
+      expect(es.distinct, isTrue);
+
+      final values = <int>[];
+      final ss = es.listen(values.add);
+
+      sc.add(42);
+      sc.add(1);
+      sc.add(1);
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [1]);
+
+      ss.cancel();
+      es.close();
+    });
+  });
+
+  group('close() of fromStream streams', () {
+    for (final kind in ['DataStream', 'EventStream']) {
+      ValueStream<int> create(Stream<int> source) => kind == 'DataStream' ? DataStream.fromStream(source, 0) : EventStream.fromStream(source);
+
+      test('$kind waits for the cancellation of the source', () async {
+        final cleanup = Completer<void>();
+        final source = StreamController<int>(onCancel: () => cleanup.future);
+        final stream = create(source.stream);
+
+        var closed = false;
+        final closing = () async {
+          await stream.close();
+          closed = true;
+        }();
+        await Future.delayed(const Duration(milliseconds: 1));
+        expect(stream.isClosed, isTrue);
+        expect(closed, isFalse);
+
+        cleanup.complete();
+        await closing;
+        expect(closed, isTrue);
+      });
+
+      test('$kind propagates an error of the cancellation of the source', () async {
+        final error = StateError('cleanup failed');
+        final source = StreamController<int>(onCancel: () => Future<void>.error(error));
+        final stream = create(source.stream);
+
+        await expectLater(stream.close(), throwsA(same(error)));
+        expect(stream.isClosed, isTrue);
+      });
+    }
+  });
+
+  group('views', () {
+    test('DataStream is readable through DataStreamView', () async {
+      final ds = DataStream(1);
+      final DataStreamView<int> view = ds;
+      expect(view.value, 1);
+      expect(view.valueOrNull, 1);
+      expect(view.hasValue, isTrue);
+      expect(await view.first, 1);
+      expect(view.isClosed, isFalse);
+
+      final values = <int>[];
+      final ss = view.listen(values.add);
+      final nextFuture = view.next;
+      ds.add(2);
+      expect(await nextFuture, 2);
+      expect(view.value, 2);
+      expect(values, [2]);
+
+      ss.cancel();
+      ds.close();
+      expect(view.isClosed, isTrue);
+    });
+
+    test('EventStream is readable through EventStreamView', () async {
+      final es = EventStream<int>.empty();
+      final EventStreamView<int> view = es;
+      expect(view.hasValue, isFalse);
+      expect(view.valueOrNull, isNull);
+      expect(view.hasError, isFalse);
+      expect(view.isClosed, isFalse);
+
+      final values = <int>[];
+      final errors = <Object>[];
+      final ss = view.listen(values.add, onError: errors.add);
+
+      es.add(1);
+      expect(view.hasValue, isTrue);
+      expect(view.valueOrNull, 1);
+      expect(await view.first, 1);
+
+      final error = Error();
+      es.addError(error);
+      expect(view.hasValue, isFalse);
+      expect(view.error, error);
+      expect(view.hasError, isTrue);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [1]);
+      expect(errors, [error]);
+
+      ss.cancel();
+      es.close();
+      expect(view.isClosed, isTrue);
+    });
+
+    test('streams are usable as ValueStream and ValueStreamView', () {
+      final ValueStream<int> writable = DataStream(1);
+      expect(writable.add(2), isTrue);
+      expect(writable.valueOrNull, 2);
+
+      final ValueStreamView<int> readOnly = writable;
+      expect(readOnly.valueOrNull, 2);
+
+      writable.close();
+    });
+
+    test('asView returns the stream itself, typed as a read-only view', () {
+      final ds = DataStream(1);
+      final DataStreamView<int> dataView = ds.asView;
+      expect(identical(dataView, ds), isTrue);
+      ds.add(2);
+      expect(dataView.value, 2);
+
+      final es = EventStream(1);
+      final EventStreamView<int> eventView = es.asView;
+      expect(identical(eventView, es), isTrue);
+      es.addError(Error());
+      expect(eventView.hasError, isTrue);
+
+      ds.close();
+      es.close();
+    });
+  });
+
+  group('DataStreamView.map()', () {
+    test('value is computed from the source, even without listener', () {
+      final ds = DataStream(1);
+      final mapped = ds.map((v) => 'v$v');
+      expect(mapped.value, 'v1');
+      expect(mapped.valueOrNull, 'v1');
+      expect(mapped.hasValue, isTrue);
+
+      ds.add(2);
+      ds.add(3);
+      expect(mapped.value, 'v3');
+
+      ds.close();
+    });
+
+    test('stream emits mapped values', () async {
+      final ds = DataStream(1);
+      final mapped = ds.map((v) => 'v$v');
+      expect(await mapped.first, 'v1');
+
+      final values = <String>[];
+      final ss = mapped.listen(values.add);
+      final nextFuture = mapped.next;
+      ds.add(2);
+      ds.add(3);
+
+      expect(await nextFuture, 'v2');
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, ['v2', 'v3']);
+
+      ss.cancel();
+      ds.close();
+    });
+
+    test('convert is lazy and called once per version', () {
+      var calls = 0;
+      final ds = DataStream(1);
+      final mapped = ds.map((v) {
+        calls++;
+        return v * 2;
+      });
+      expect(calls, 0);
+
+      expect(mapped.value, 2);
+      expect(mapped.value, 2);
+      expect(calls, 1);
+
+      ds.add(2);
+      ds.add(3);
+      expect(calls, 1);
+      expect(mapped.value, 6);
+      expect(mapped.value, 6);
+      expect(calls, 2);
+
+      ds.close();
+    });
+
+    test('adding the same mutated instance recomputes the value', () {
+      final list = [1];
+      final ds = DataStream(list);
+      final mapped = ds.map((l) => l.length);
+      expect(mapped.value, 1);
+
+      list.add(2);
+      ds.add(list);
+      expect(mapped.value, 2);
+
+      ds.close();
+    });
+
+    test('a value ignored by distinct does not recompute the value', () {
+      var calls = 0;
+      final ds = DataStream(1, distinct: true);
+      final mapped = ds.map((v) {
+        calls++;
+        return v;
+      });
+      expect(mapped.value, 1);
+
+      expect(ds.add(1), isFalse);
+      expect(mapped.value, 1);
+      expect(calls, 1);
+
+      ds.close();
+    });
+
+    test('is closed when the source is closed', () async {
+      final ds = DataStream(1);
+      final mapped = ds.map((v) => v);
+      expect(mapped.isClosed, isFalse);
+
+      var done = false;
+      mapped.listen((_) {}, onDone: () => done = true);
+
+      ds.close();
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(mapped.isClosed, isTrue);
+      expect(done, isTrue);
+    });
+
+    test('can be chained', () async {
+      var calls1 = 0, calls2 = 0;
+      final ds = DataStream(1);
+      final chained = ds.map((v) {
+        calls1++;
+        return v + 1;
+      }).map((v) {
+        calls2++;
+        return v * 10;
+      });
+      expect(chained.value, 20);
+      expect(chained.value, 20);
+      expect((calls1, calls2), (1, 1));
+
+      final values = <int>[];
+      final ss = chained.listen(values.add);
+      ds.add(2);
+      expect(chained.value, 30);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [30]);
+
+      ss.cancel();
+      ds.close();
+      expect(chained.isClosed, isTrue);
+    });
+
+    test('stream is the same instance on each access', () {
+      final ds = DataStream(1);
+      final mapped = ds.map((v) => v);
+      expect(identical(mapped.stream, mapped.stream), isTrue);
+      ds.close();
+    });
+
+    test('views are equal if they have the same source and convert function', () {
+      final ds = DataStream(1);
+      final other = DataStream(1);
+
+      expect(ds.map(_describe), ds.map(_describe));
+      expect(ds.map(_describe).hashCode, ds.map(_describe).hashCode);
+      expect(ds.map(_describe), isNot(other.map(_describe)));
+      expect(ds.map(_describe), isNot(ds.map((v) => 'v$v')));
+
+      ds.close();
+      other.close();
+    });
+
+    test('equality is symmetric between views of different result types', () {
+      final ds = DataStream(1);
+      final narrow = ds.map<int>(_identity);
+      final wide = ds.map<num>(_identity);
+
+      expect(narrow == wide, isFalse);
+      expect(wide == narrow, isFalse);
+
+      ds.close();
+    });
+  });
+
+  group('EventStreamView.map()', () {
+    test('state is computed from the source, even without listener', () {
+      final es = EventStream<int>.empty();
+      final mapped = es.map((v) => 'v$v');
+      expect(mapped.hasValue, isFalse);
+      expect(mapped.valueOrNull, isNull);
+      expect(mapped.hasError, isFalse);
+
+      es.add(1);
+      expect(mapped.hasValue, isTrue);
+      expect(mapped.valueOrNull, 'v1');
+
+      es.add(2);
+      expect(mapped.valueOrNull, 'v2');
+
+      es.close();
+    });
+
+    test('errors are forwarded, and replaced by the next value', () async {
+      final es = EventStream(1);
+      final mapped = es.map((v) => 'v$v');
+
+      final values = <String>[];
+      final errors = <Object>[];
+      final ss = mapped.listen(values.add, onError: errors.add);
+
+      final error = Error();
+      es.addError(error);
+      expect(mapped.hasError, isTrue);
+      expect(mapped.error, same(error));
+      expect(mapped.hasValue, isFalse);
+
+      es.add(2);
+      expect(mapped.hasError, isFalse);
+      expect(mapped.valueOrNull, 'v2');
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, ['v2']);
+      expect(errors, [error]);
+
+      ss.cancel();
+      es.close();
+    });
+
+    test('an exception thrown by convert becomes an error', () async {
+      final es = EventStream(1);
+      final mapped = es.map((v) {
+        if (v == 2) throw StateError('invalid');
+        return v;
+      });
+      expect(mapped.valueOrNull, 1);
+
+      final values = <int>[];
+      final errors = <Object>[];
+      final ss = mapped.listen(values.add, onError: errors.add);
+
+      es.add(2);
+      expect(mapped.hasError, isTrue);
+      expect(mapped.error, isA<StateError>());
+      expect(mapped.hasValue, isFalse);
+
+      es.add(3);
+      expect(mapped.hasError, isFalse);
+      expect(mapped.valueOrNull, 3);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [3]);
+      expect(errors, [isA<StateError>()]);
+
+      ss.cancel();
+      es.close();
+    });
+
+    test('convert is lazy and called once per version', () {
+      var calls = 0;
+      final es = EventStream(1);
+      final mapped = es.map((v) {
+        calls++;
+        return v * 2;
+      });
+      expect(calls, 0);
+
+      expect(mapped.valueOrNull, 2);
+      expect(mapped.hasValue, isTrue);
+      expect(calls, 1);
+
+      es.add(2);
+      es.addError(Error());
+      es.add(3);
+      expect(calls, 1);
+      expect(mapped.valueOrNull, 6);
+      expect(calls, 2);
+
+      es.close();
+    });
+
+    test('is closed when the source is closed, and can be chained', () async {
+      final es = EventStream(1);
+      final chained = es.map((v) => v + 1).map((v) => v * 10);
+      expect(chained.valueOrNull, 20);
+
+      es.add(2);
+      expect(chained.valueOrNull, 30);
+
+      var done = false;
+      chained.listen((_) {}, onDone: () => done = true);
+      es.close();
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(chained.isClosed, isTrue);
+      expect(done, isTrue);
+    });
+
+    test('views are equal if they have the same source and convert function', () {
+      final es = EventStream(1);
+
+      expect(es.map(_describe), es.map(_describe));
+      expect(es.map(_describe).hashCode, es.map(_describe).hashCode);
+      expect(es.map(_describe), isNot(es.map((v) => 'v$v')));
+
+      es.close();
+    });
+
+    test('equality is symmetric between views of different result types', () {
+      final es = EventStream(1);
+      final narrow = es.map<int>(_identity);
+      final wide = es.map<num>(_identity);
+
+      expect(narrow == wide, isFalse);
+      expect(wide == narrow, isFalse);
+
+      es.close();
+    });
+
+    test('snapshot and snapshots are converted, and follow clear()', () async {
+      final es = EventStream(1);
+      final mapped = es.map((v) {
+        if (v == 3) throw StateError('invalid');
+        return 'v$v';
+      });
+      expect(mapped.snapshot, isA<EventValue<String>>().having((s) => s.value, 'value', 'v1'));
+
+      final snapshots = <EventSnapshot<String>>[];
+      final ss = mapped.snapshots.listen(snapshots.add);
+
+      es.add(2);
+      es.add(3);
+      es.clear();
+      es.addError(Error());
+
+      expect(mapped.snapshot, isA<EventError<String>>());
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(snapshots, [
+        isA<EventValue<String>>().having((s) => s.value, 'value', 'v2'),
+        isA<EventError<String>>().having((s) => s.error, 'error', isA<StateError>()),
+        isA<EventEmpty<String>>(),
+        isA<EventError<String>>(),
+      ]);
+
+      es.clear();
+      expect(mapped.snapshot, isA<EventEmpty<String>>());
+      expect(mapped.hasValue, isFalse);
+      expect(mapped.hasError, isFalse);
+
+      ss.cancel();
+      es.close();
+    });
+  });
+
+  group('EventSnapshot', () {
+    test('each state only exposes its own data', () {
+      const nullValue = EventValue<int?>(null);
+      expect(nullValue.value, isNull);
+      expect(const EventValue(1).value, 1);
+
+      final error = Error();
+      final stackTrace = StackTrace.current;
+      final failure = EventError<int>(error, stackTrace);
+      expect(failure.error, same(error));
+      expect(failure.stackTrace, same(stackTrace));
+      expect(EventError<int>(error).stackTrace, isNull);
+    });
+
+    test('a null value is not the empty state', () {
+      const EventSnapshot<int?> nullValue = EventValue(null);
+      const EventSnapshot<int?> empty = EventEmpty();
+      expect(nullValue, isA<EventValue<int?>>());
+      expect(nullValue, isNot(isA<EventEmpty<int?>>()));
+      expect(empty, isNot(isA<EventValue<int?>>()));
+    });
+
+    test('a switch over the states is exhaustive', () {
+      String describe(EventSnapshot<int> snapshot) => switch (snapshot) {
+        EventEmpty() => 'empty',
+        EventValue(:final value) => 'value $value',
+        EventError(:final error) => 'error ${error.runtimeType}',
+      };
+
+      expect(describe(const EventEmpty()), 'empty');
+      expect(describe(const EventValue(1)), 'value 1');
+      expect(describe(EventError(StateError('x'))), 'error StateError');
+    });
+  });
+
+  group('EventStream clear() and snapshots', () {
+    test('snapshot reflects the current state', () {
+      final es = EventStream<int?>.empty();
+      expect(es.snapshot, isA<EventEmpty<int?>>());
+
+      es.add(null);
+      expect(es.snapshot, isA<EventValue<int?>>().having((s) => s.value, 'value', isNull));
+      expect(es.hasValue, isTrue);
+
+      es.addError(Error());
+      expect(es.snapshot, isA<EventError<int?>>());
+
+      es.clear();
+      expect(es.snapshot, isA<EventEmpty<int?>>());
+
+      es.close();
+    });
+
+    test('clear() resets to the empty state, from a value or an error', () async {
+      final es = EventStream(1);
+      es.clear();
+      expect(es.hasValue, isFalse);
+      expect(es.valueOrNull, isNull);
+
+      es.addError(Error());
+      expect(es.hasError, isTrue);
+      es.clear();
+      expect(es.hasError, isFalse);
+      expect(es.error, isNull);
+
+      final firstFuture = es.first;
+      es.add(2);
+      expect(await firstFuture, 2);
+
+      es.close();
+    });
+
+    test('clear() is ignored when closed or already empty', () async {
+      final empty = EventStream<int>.empty();
+      final snapshots = <EventSnapshot<int>>[];
+      final ss = empty.snapshots.listen(snapshots.add);
+      empty.clear();
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(snapshots, isEmpty);
+      ss.cancel();
+      empty.close();
+
+      final closed = EventStream(1);
+      closed.close();
+      closed.clear();
+      expect(closed.valueOrNull, 1);
+    });
+
+    test('stream does not see clear()', () async {
+      final es = EventStream(1);
+      final values = <int>[];
+      final errors = <Object>[];
+      final ss = es.stream.listen(values.add, onError: errors.add);
+
+      es.clear();
+      es.add(2);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [2]);
+      expect(errors, isEmpty);
+
+      ss.cancel();
+      es.close();
+    });
+
+    test('snapshots emits the state after each change', () async {
+      final es = EventStream<int>.empty(distinct: true);
+      final snapshots = <EventSnapshot<int>>[];
+      final ss = es.snapshots.listen(snapshots.add);
+
+      final error = Error();
+      es.add(1);
+      es.add(1);
+      es.addError(error);
+      es.clear();
+      es.clear();
+      es.add(2);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(snapshots, [
+        isA<EventValue<int>>().having((s) => s.value, 'value', 1),
+        isA<EventError<int>>().having((s) => s.error, 'error', same(error)),
+        isA<EventEmpty<int>>(),
+        isA<EventValue<int>>().having((s) => s.value, 'value', 2),
+      ]);
+
+      ss.cancel();
+      es.close();
+    });
+
+    test('snapshots does not emit the current state when subscribing', () async {
+      final es = EventStream(1);
+      final snapshots = <EventSnapshot<int>>[];
+      final ss = es.snapshots.listen(snapshots.add);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(snapshots, isEmpty);
+
+      ss.cancel();
+      es.close();
+    });
+
+    test('snapshots is done when the stream is closed, and nothing is emitted after', () async {
+      final es = EventStream(1);
+      var done = false;
+      final snapshots = <EventSnapshot<int>>[];
+      es.snapshots.listen(snapshots.add, onDone: () => done = true);
+
+      await es.close();
+      es.add(2);
+      es.addError(Error());
+      es.clear();
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(done, isTrue);
+      expect(snapshots, isEmpty);
+      expect(es.snapshot, isA<EventValue<int>>());
+    });
   });
 }
+
+String _describe(int value) => 'v$value';
+
+int _identity(int value) => value;
