@@ -223,6 +223,17 @@ class EventStream<T> extends EventStreamView<T> with ValueStream<T> {
   /// If [distinct] is true, values equal (==) to the current one are ignored.
   EventStream.empty({this.distinct = false});
 
+  /// Creates an [EventStream] from a value that may not be available: the stream has no value if [value] is null.
+  /// Handy to start from a cache for instance: the data is available right away if already known, otherwise a loader can be displayed.
+  ///
+  /// Only for a non-nullable [T]: with a nullable type, a null [value] can't be told apart from a real null value.
+  /// Use [EventStream.new] or [EventStream.empty] instead.
+  /// If [distinct] is true, values equal (==) to the current one are ignored.
+  EventStream.orEmpty(T? value, {this.distinct = false})
+      : assert(!isNullable<T>(), 'EventStream.orEmpty is meant for a non-nullable type: use EventStream(value) or EventStream.empty() instead.') {
+    if (value != null) _setValue(value);
+  }
+
   /// Creates a [EventStream] from a [Stream].
   /// Data emitted by [stream] will also be emitted by this [EventStream].
   /// Values can also be emitted 'manually' to this [EventStream] using regular methods.

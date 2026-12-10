@@ -104,6 +104,17 @@ final label = switch (user.snapshot) {
 
 A null value is a value: with an `EventStream<User?>`, `EventStream(null)` has a value (`hasValue` is true), unlike `EventStream.empty()`.
 
+When the initial value may not be available, e.g. read from a cache, use `EventStream.orEmpty(value)`:
+the stream has the value if there is one (displayed right away), and is empty otherwise (a loader can be displayed until it is loaded).
+
+```dart
+final cached = readUserFromCache(); // User?
+final user = EventStream<User>.orEmpty(cached);
+if (cached == null) loadUser();
+```
+
+It is meant for a non-nullable type: with an `EventStream<User?>`, a null would be ambiguous. Use `EventStream(value)` or `EventStream.empty()` there.
+
 `stream` emits the values, and the errors. Because `clear()` is not an event of the stream, use `snapshots` to be notified of every change of state:
 
 ```dart
@@ -208,7 +219,7 @@ Version 2.0.0 has several breaking changes, among them:
 
 - `innerStream` is renamed `stream`.
 - `add(skipSame: true)` is replaced by the `distinct` option of the constructors. `skipIfClosed` and `skipNull` are removed: adding to a closed stream is now always ignored.
-- `EventStream<T>()` is replaced by `EventStream(value)` or `EventStream.empty()`.
+- `EventStream<T>()` is replaced by `EventStream(value)` or `EventStream.empty()`. If the initial value may be null (no value), use `EventStream.orEmpty(value)`.
 - `EventSnapshot` is now a sealed class (`EventEmpty`, `EventValue`, `EventError`).
 - `ValueStream` is now a mixin: it can no longer be extended.
 

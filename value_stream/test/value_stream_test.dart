@@ -384,6 +384,35 @@ void main() {
       es.close();
     });
 
+    test('orEmpty has the value if available, and no value otherwise', () {
+      const List<int>? missing = null;
+      final empty = EventStream<List<int>>.orEmpty(missing);
+      expect(empty.hasValue, isFalse);
+      expect(empty.snapshot, isA<EventEmpty<List<int>>>());
+
+      final withValue = EventStream<List<int>>.orEmpty([1, 2]);
+      expect(withValue.hasValue, isTrue);
+      expect(withValue.valueOrNull, [1, 2]);
+
+      empty.add([3]);
+      expect(empty.valueOrNull, [3]);
+
+      empty.close();
+      withValue.close();
+    });
+
+    test('orEmpty applies distinct', () {
+      final es = EventStream<int>.orEmpty(1, distinct: true);
+      expect(es.distinct, isTrue);
+      expect(es.add(1), isFalse);
+      expect(es.add(2), isTrue);
+      es.close();
+    });
+
+    test('orEmpty is rejected for a nullable type, where null would be ambiguous', () {
+      expect(() => EventStream<int?>.orEmpty(null), throwsA(isA<AssertionError>()));
+    });
+
     test('empty has no value, unlike a nullable stream initialized with null', () {
       final empty = EventStream<int?>.empty();
       expect(empty.hasValue, isFalse);

@@ -1,18 +1,19 @@
 ## 2.0.0
-* BREAKING: `EventSnapshot` is now a sealed class, with the `EventEmpty`, `EventValue` and `EventError` subclasses. Its `nothing`, `withData` and `withError` constructors are removed.
-* New: `EventStream.clear()` resets the stream to its empty state (no value and no error), e.g. to display a loader again before refreshing.
-* New: `EventStreamView.snapshot` is the current state, and `EventStreamView.snapshots` emits it each time it changes, including on `clear()`, which `stream` does not notify.
-* New: `map()` on `DataStreamView` and `EventStreamView`, to get a view of a stream with converted values. The view has no state of its own: its value is never stale, it subscribes to the source only when listened, and it is closed with the source. `convert` must be pure and cheap.
-* New: `asView` getter on `DataStream` and `EventStream`, to expose a stream as a read-only view with the right type inferred.
-* `ValueStreamView`, `DataStreamView` and `EventStreamView` are sealed: they cannot be extended or implemented outside of this package.
-* BREAKING: `ValueStream` is now a mixin, applied to `DataStream` and `EventStream`: it can no longer be extended. It is still usable as a type to accept any writable stream.
-* New: read-only `ValueStreamView`, `DataStreamView` and `EventStreamView`, which `DataStream` and `EventStream` extend. Use them to expose a stream without allowing to add values.
 * BREAKING: `innerStream` is renamed `stream`.
+* BREAKING: `ValueStream` is now a mixin, applied to `DataStream` and `EventStream`: it can no longer be extended. It is still usable as a type to accept any writable stream.
 * BREAKING: `add()` no longer has `skipIfClosed` and `skipNull` parameters. Adding to a closed stream is now always ignored (`add()` returns false, `addError()` does nothing) instead of throwing. Replace `skipNull: true` with a null check on the caller side.
 * BREAKING: `add()` no longer has a `skipSame` parameter. Pass `distinct: true` to the stream constructor instead, so that values equal (`==`) to the current one are always ignored. Beware that adding the same instance again after mutating it is then ignored too.
-* BREAKING: `EventStream`'s initial value is no longer optional. Use `EventStream(value)` for a stream with a value (even `null`), and the new `EventStream.empty()` for a stream with no value yet. Previously, `EventStream<T?>()` started with a `null` value.
+* BREAKING: `EventStream`'s initial value is no longer optional. Use `EventStream(value)` for a stream with a value (even `null`), and the new `EventStream.empty()` for a stream with no value yet. If the initial value may be null, meaning no value (e.g. read from a cache), use the new `EventStream.orEmpty(value)`. Previously, `EventStream<T?>()` started with a `null` value.
 * BREAKING: `EventStream.fromStream`'s initial value is now the named `initialValue` parameter. If omitted, the stream has no value until `stream` emits, even for a nullable type.
-* New: `distinct` option also applies to values coming from the stream given to `fromStream` constructors.
+* BREAKING: `EventSnapshot` is now a sealed class, with the `EventEmpty`, `EventValue` and `EventError` subclasses. Its `nothing`, `withData` and `withError` constructors are removed.
+* New: read-only `ValueStreamView`, `DataStreamView` and `EventStreamView`, which `DataStream` and `EventStream` extend. Use them to expose a stream without allowing to add values. They are sealed: they cannot be extended or implemented outside of this package.
+* New: `asView` getter on `DataStream` and `EventStream`, to expose a stream as a read-only view with the right type inferred.
+* New: `map()` on `DataStreamView` and `EventStreamView`, to get a view of a stream with converted values. The view has no state of its own: its value is never stale, it subscribes to the source only when listened, and it is closed with the source. `convert` must be pure and cheap.
+* New: `distinct` option on the stream constructors, also applied to values coming from the stream given to `fromStream` constructors.
+* New: `EventStream.empty()` constructor, for a stream with no value yet.
+* New: `EventStream.orEmpty(value)` constructor, which has the value if it is not null and no value otherwise, for a non-nullable type. Handy to start from a cache: the data is displayed right away if already known, otherwise a loader can be displayed.
+* New: `EventStream.clear()` resets the stream to its empty state (no value and no error), e.g. to display a loader again before refreshing.
+* New: `EventStreamView.snapshot` is the current state, and `EventStreamView.snapshots` emits it each time it changes, including on `clear()`, which `stream` does not notify.
 * Fix `EventStream.addError()` updating its state after emitting the error, unlike `add()`.
 
 ## 1.1.1
