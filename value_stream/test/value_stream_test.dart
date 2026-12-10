@@ -572,6 +572,40 @@ void main() {
     });
   });
 
+  group('close() of fromStream streams', () {
+    for (final kind in ['DataStream', 'EventStream']) {
+      ValueStream<int> create(Stream<int> source) => kind == 'DataStream' ? DataStream.fromStream(source, 0) : EventStream.fromStream(source);
+
+      test('$kind waits for the cancellation of the source', () async {
+        final cleanup = Completer<void>();
+        final source = StreamController<int>(onCancel: () => cleanup.future);
+        final stream = create(source.stream);
+
+        var closed = false;
+        final closing = () async {
+          await stream.close();
+          closed = true;
+        }();
+        await Future.delayed(const Duration(milliseconds: 1));
+        expect(stream.isClosed, isTrue);
+        expect(closed, isFalse);
+
+        cleanup.complete();
+        await closing;
+        expect(closed, isTrue);
+      });
+
+      test('$kind propagates an error of the cancellation of the source', () async {
+        final error = StateError('cleanup failed');
+        final source = StreamController<int>(onCancel: () => Future<void>.error(error));
+        final stream = create(source.stream);
+
+        await expectLater(stream.close(), throwsA(same(error)));
+        expect(stream.isClosed, isTrue);
+      });
+    }
+  });
+
   group('views', () {
     test('DataStream is readable through DataStreamView', () async {
       final ds = DataStream(1);
@@ -802,6 +836,17 @@ void main() {
       ds.close();
       other.close();
     });
+
+    test('equality is symmetric between views of different result types', () {
+      final ds = DataStream(1);
+      final narrow = ds.map<int>(_identity);
+      final wide = ds.map<num>(_identity);
+
+      expect(narrow == wide, isFalse);
+      expect(wide == narrow, isFalse);
+
+      ds.close();
+    });
   });
 
   group('EventStreamView.map()', () {
@@ -922,6 +967,17 @@ void main() {
       expect(es.map(_describe), es.map(_describe));
       expect(es.map(_describe).hashCode, es.map(_describe).hashCode);
       expect(es.map(_describe), isNot(es.map((v) => 'v$v')));
+
+      es.close();
+    });
+
+    test('equality is symmetric between views of different result types', () {
+      final es = EventStream(1);
+      final narrow = es.map<int>(_identity);
+      final wide = es.map<num>(_identity);
+
+      expect(narrow == wide, isFalse);
+      expect(wide == narrow, isFalse);
 
       es.close();
     });
@@ -1124,3 +1180,5 @@ void main() {
 }
 
 String _describe(int value) => 'v$value';
+
+int _identity(int value) => value;

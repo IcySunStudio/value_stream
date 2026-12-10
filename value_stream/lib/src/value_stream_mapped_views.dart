@@ -33,7 +33,7 @@ class _MappedDataStreamView<S, T> extends DataStreamView<T> {
   int get _version => _source._version;
 
   @override
-  bool operator ==(Object other) => other is _MappedDataStreamView<S, T> && other._source == _source && other._convert == _convert;
+  bool operator ==(Object other) => other is _MappedDataStreamView<S, T> && other.runtimeType == runtimeType && other._source == _source && other._convert == _convert;
 
   @override
   int get hashCode => Object.hash(_source, _convert);
@@ -90,7 +90,7 @@ class _MappedEventStreamView<S, T> extends EventStreamView<T> {
   int get _version => _source._version;
 
   @override
-  bool operator ==(Object other) => other is _MappedEventStreamView<S, T> && other._source == _source && other._convert == _convert;
+  bool operator ==(Object other) => other is _MappedEventStreamView<S, T> && other.runtimeType == runtimeType && other._source == _source && other._convert == _convert;
 
   @override
   int get hashCode => Object.hash(_source, _convert);

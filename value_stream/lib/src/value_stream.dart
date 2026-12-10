@@ -91,12 +91,15 @@ mixin ValueStream<T> on ValueStreamView<T> implements Sink<T> {
   @override
   bool get isClosed => _controller.isClosed;
 
-  /// Close the stream. After that, calls to [add] are no longer allowed.
+  /// Close the stream. After that, calls to [add] are ignored.
+  /// Completes once the source subscription of the `fromStream` constructors is cancelled, and fails if that cancellation fails.
   @override
-  Future<void> close() {
-    _fromStreamSubscription?.cancel();
+  Future<void> close() async {
+    final subscription = _fromStreamSubscription;
     _fromStreamSubscription = null;
-    return _controller.close();
+    final closed = _controller.close();
+    await subscription?.cancel();
+    await closed;
   }
 }
 

@@ -15,6 +15,7 @@
 * New: `EventStream.clear()` resets the stream to its empty state (no value and no error), e.g. to display a loader again before refreshing.
 * New: `EventStreamView.snapshot` is the current state, and `EventStreamView.snapshots` emits it each time it changes, including on `clear()`, which `stream` does not notify.
 * Fix `EventStream.addError()` updating its state after emitting the error, unlike `add()`.
+* Fix `close()` not waiting for the cancellation of the source subscription of the `fromStream` constructors. It now completes after it, and fails if it fails.
 
 ## 1.1.1
 * New: `hasValue` getter on `ValueStream`, `DataStream`, and `EventStream` to distinguish "no value yet" from "current value is null".
