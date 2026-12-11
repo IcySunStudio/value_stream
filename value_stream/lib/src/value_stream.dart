@@ -7,6 +7,8 @@ bool isNullable<T>() => null is T;
 
 /// Abstract read-only base class for a broadcast [Stream] with access to the latest emitted value.
 sealed class ValueStreamView<T> {
+  const ValueStreamView();
+
   /// The underlying broadcast [Stream].
   Stream<T> get stream;
 
@@ -106,6 +108,14 @@ mixin ValueStream<T> on ValueStreamView<T> implements Sink<T> {
 /// A read-only broadcast [Stream] with access to the latest emitted value.
 /// Does explicitly NOT handle errors to provide a direct and simple access to the [value].
 sealed class DataStreamView<T> extends ValueStreamView<T> {
+  const DataStreamView();
+
+  /// Creates a view whose [value] never changes, as a stream that is already closed.
+  /// Handy to give a fixed value where a [DataStreamView] is expected, e.g. as the default value of a parameter, or in tests.
+  ///
+  /// [stream] never emits and is done as soon as it is listened to, so [next] fails right away instead of waiting forever.
+  const factory DataStreamView.constant(T value) = _ConstantDataStreamView<T>;
+
   /// Latest emitted value.
   T get value;
 

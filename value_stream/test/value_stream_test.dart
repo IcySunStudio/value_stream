@@ -1223,6 +1223,70 @@ void main() {
     });
   });
 
+  group('DataStreamView.constant()', () {
+    test('has a value that never changes, and is closed', () async {
+      const view = DataStreamView.constant(42);
+      expect(view.value, 42);
+      expect(view.valueOrNull, 42);
+      expect(view.hasValue, isTrue);
+      expect(view.isClosed, isTrue);
+      expect(await view.first, 42);
+    });
+
+    test('works with nullables', () {
+      const view = DataStreamView<int?>.constant(null);
+      expect(view.value, isNull);
+      expect(view.hasValue, isTrue);
+    });
+
+    test('is a constant, so it can be the default value of a parameter', () {
+      int read([DataStreamView<int> view = const DataStreamView.constant(1)]) => view.value;
+      expect(read(), 1);
+      expect(identical(const DataStreamView.constant(1), const DataStreamView.constant(1)), isTrue);
+    });
+
+    test('stream is a broadcast stream that never emits and is done at once, always the same instance', () async {
+      const view = DataStreamView.constant(1);
+      expect(view.stream.isBroadcast, isTrue);
+      expect(view.stream, same(view.stream));
+
+      final values = <int>[];
+      var done = 0;
+      view.listen(values.add, onDone: () => done++);
+      view.listen(values.add, onDone: () => done++);
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, isEmpty);
+      expect(done, 2);
+    });
+
+    test('next fails right away instead of waiting', () async {
+      const view = DataStreamView.constant(1);
+      await expectLater(view.next, throwsStateError);
+    });
+
+    test('can be mapped', () async {
+      const view = DataStreamView.constant(2);
+      final mapped = view.map((v) => v * 10);
+      expect(mapped.value, 20);
+      expect(mapped.isClosed, isTrue);
+    });
+
+    test('views are equal if they have the same value', () {
+      final a = DataStreamView.constant(1);
+      expect(a, DataStreamView.constant(1));
+      expect(a.hashCode, DataStreamView.constant(1).hashCode);
+      expect(a, isNot(DataStreamView.constant(2)));
+    });
+
+    test('equality is symmetric between views of different types', () {
+      final narrow = DataStreamView<int>.constant(1);
+      final wide = DataStreamView<num>.constant(1);
+
+      expect(narrow == wide, isFalse);
+      expect(wide == narrow, isFalse);
+    });
+  });
+
   group('EventSnapshot', () {
     test('each state only exposes its own data', () {
       const nullValue = EventValue<int?>(null);

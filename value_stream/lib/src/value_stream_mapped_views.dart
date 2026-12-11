@@ -129,3 +129,29 @@ class _FallbackDataStreamView<T> extends DataStreamView<T> {
   @override
   int get hashCode => Object.hash(_source, _fallback);
 }
+
+/// A [DataStreamView] returned by [DataStreamView.constant].
+class _ConstantDataStreamView<T> extends DataStreamView<T> {
+  const _ConstantDataStreamView(this.value);
+
+  @override
+  final T value;
+
+  /// A single broadcast instance, as widgets compare streams. A `Stream<Never>` is a `Stream<T>` for any [T].
+  static const Stream<Never> _noEvents = Stream<Never>.empty();
+
+  @override
+  Stream<T> get stream => _noEvents;
+
+  @override
+  bool get isClosed => true;
+
+  @override
+  int get _version => 0;
+
+  @override
+  bool operator ==(Object other) => other is _ConstantDataStreamView<T> && other.runtimeType == runtimeType && other.value == value;
+
+  @override
+  int get hashCode => value.hashCode;
+}
