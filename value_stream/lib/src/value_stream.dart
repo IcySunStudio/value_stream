@@ -376,6 +376,9 @@ sealed class EventSnapshot<T> {
 /// No value and no error yet (or anymore).
 final class EventEmpty<T> extends EventSnapshot<T> {
   const EventEmpty();
+
+  @override
+  String toString() => 'EventEmpty()';
 }
 
 /// A value is available. It may be null if [T] is nullable.
@@ -383,6 +386,9 @@ final class EventValue<T> extends EventSnapshot<T> {
   const EventValue(this.value);
 
   final T value;
+
+  @override
+  String toString() => 'EventValue($value)';
 }
 
 /// The last event is an error.
@@ -391,6 +397,10 @@ final class EventError<T> extends EventSnapshot<T> {
 
   final Object error;
   final StackTrace? stackTrace;
+
+  /// Does not include the [stackTrace], which is too long for a log or a failure message.
+  @override
+  String toString() => 'EventError($error)';
 }
 
 /// Marks an omitted argument, to distinguish it from an explicit null.

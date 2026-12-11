@@ -1309,6 +1309,14 @@ void main() {
       expect(empty, isNot(isA<EventValue<int?>>()));
     });
 
+    test('toString tells the state and its data, without the stack trace', () {
+      expect(const EventEmpty<int>().toString(), 'EventEmpty()');
+      expect(const EventValue(1).toString(), 'EventValue(1)');
+      expect(const EventValue<int?>(null).toString(), 'EventValue(null)');
+      expect(EventError<int>('boom', StackTrace.current).toString(), 'EventError(boom)');
+      expect(EventError<int>(StateError('x')).toString(), 'EventError(Bad state: x)');
+    });
+
     test('a switch over the states is exhaustive', () {
       String describe(EventSnapshot<int> snapshot) => switch (snapshot) {
         EventEmpty() => 'empty',
