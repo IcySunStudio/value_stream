@@ -214,6 +214,39 @@ void main() {
       vs.close();
     });
 
+    test('notify() emits the current value again, even if distinct', () async {
+      final vs = DataStream(1, distinct: true);
+      final values = <int>[];
+      final ss = vs.listen(values.add);
+
+      expect(vs.notify(), isTrue);
+      expect(vs.add(1), isFalse);
+      vs.value = 2;
+      expect(vs.notify(), isTrue);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [1, 2, 2]);
+      expect(vs.value, 2);
+
+      ss.cancel();
+      vs.close();
+    });
+
+    test('notify() works with a nullable value, and is ignored when closed', () async {
+      final vs = DataStream<int?>(null);
+      final values = <int?>[];
+      final ss = vs.listen(values.add);
+
+      expect(vs.notify(), isTrue);
+      vs.close();
+      expect(vs.notify(), isFalse);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [null]);
+
+      ss.cancel();
+    });
+
     test('first getter', () async {
       final vs = DataStream(42);
       final first = await vs.first;
@@ -823,6 +856,22 @@ void main() {
 
       list.add(2);
       ds.add(list);
+      expect(mapped.value, 2);
+
+      ds.close();
+    });
+
+    test('notify() recomputes the value of a stream mutated in place, even if distinct', () {
+      final list = [1];
+      final ds = DataStream(list, distinct: true);
+      final mapped = ds.map((l) => l.length);
+      expect(mapped.value, 1);
+
+      list.add(2);
+      expect(ds.add(list), isFalse);
+      expect(mapped.value, 1);
+
+      expect(ds.notify(), isTrue);
       expect(mapped.value, 2);
 
       ds.close();

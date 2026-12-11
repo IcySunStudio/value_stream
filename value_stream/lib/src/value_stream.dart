@@ -173,8 +173,21 @@ class DataStream<T> extends DataStreamView<T> with ValueStream<T> {
   /// filters.update((filters) => filters.copyWith(search: search));
   /// ```
   ///
-  /// Mutating the current value in place and returning it is ignored if [distinct] is true, as it is equal to itself.
+  /// Mutating the current value in place and returning it is ignored if [distinct] is true, as it is equal to itself: use [notify] instead.
   bool update(T Function(T value) compute) => add(compute(value));
+
+  /// Emits the current value again, even if [distinct] is true.
+  /// Ignored if the stream is closed. Returns true if the value was emitted.
+  ///
+  /// Use it after mutating the current value in place (`list.value.add(item); list.notify();`): listeners are told, and views
+  /// returned by [map] compute their value again. [add] can't do it when [distinct] is true, as the value is equal to itself.
+  bool notify() {
+    if (_controller.isClosed) return false;
+
+    _version++;
+    _controller.add(value);
+    return true;
+  }
 
   /// This stream as a read-only [DataStreamView].
   /// Useful to expose a stream without letting consumers write to it, with the right type inferred.
