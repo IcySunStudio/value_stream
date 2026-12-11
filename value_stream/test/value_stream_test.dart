@@ -146,6 +146,74 @@ void main() {
       vs.close();
     });
 
+    test('value setter adds like add()', () async {
+      final vs = DataStream(1);
+      final values = <int>[];
+      final ss = vs.listen(values.add);
+
+      vs.value = 2;
+      vs.value++;
+      vs.value += 10;
+      expect(vs.value, 13);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [2, 3, 13]);
+
+      ss.cancel();
+      vs.close();
+    });
+
+    test('value setter is ignored when closed or by distinct', () async {
+      final vs = DataStream(1, distinct: true);
+      final values = <int>[];
+      final ss = vs.listen(values.add);
+
+      vs.value = 1;
+      vs.value = 2;
+      vs.value = 2;
+      vs.close();
+      vs.value = 3;
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [2]);
+      expect(vs.value, 2);
+
+      ss.cancel();
+    });
+
+    test('update() pushes a value computed from the current one', () async {
+      final vs = DataStream(2);
+      final values = <int>[];
+      final ss = vs.listen(values.add);
+
+      expect(vs.update((value) => value * 2), isTrue);
+      expect(vs.update((value) => value + 1), isTrue);
+      expect(vs.value, 5);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [4, 5]);
+
+      ss.cancel();
+      vs.close();
+    });
+
+    test('update() returns false when ignored by distinct or when closed', () {
+      final vs = DataStream(2, distinct: true);
+      expect(vs.update((value) => value), isFalse);
+      expect(vs.update((value) => value + 1), isTrue);
+
+      vs.close();
+      expect(vs.update((value) => value + 1), isFalse);
+      expect(vs.value, 3);
+    });
+
+    test('update() on a distinct stream ignores a value mutated in place', () {
+      final vs = DataStream(<int>[], distinct: true);
+      expect(vs.update((list) => list..add(1)), isFalse);
+      expect(vs.value, [1]);
+      vs.close();
+    });
+
     test('first getter', () async {
       final vs = DataStream(42);
       final first = await vs.first;

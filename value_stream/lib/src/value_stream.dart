@@ -159,6 +159,23 @@ class DataStream<T> extends DataStreamView<T> with ValueStream<T> {
   @override
   T get value => _latestValue;
 
+  /// Pushes [value] to the stream, like [add]: ignored if the stream is closed, or if [distinct] is true and [value] == the current one.
+  /// Beware that when ignored, [value] keeps returning the current value.
+  ///
+  /// Handy with compound assignments: `counter.value++`, `enabled.value = !enabled.value`.
+  set value(T value) => add(value);
+
+  /// Pushes the value returned by [compute] from the current value, like [add].
+  /// Returns true if the new value was added.
+  ///
+  /// ```dart
+  /// counter.update((value) => value * 2);
+  /// filters.update((filters) => filters.copyWith(search: search));
+  /// ```
+  ///
+  /// Mutating the current value in place and returning it is ignored if [distinct] is true, as it is equal to itself.
+  bool update(T Function(T value) compute) => add(compute(value));
+
   /// This stream as a read-only [DataStreamView].
   /// Useful to expose a stream without letting consumers write to it, with the right type inferred.
   DataStreamView<T> get asView => this;

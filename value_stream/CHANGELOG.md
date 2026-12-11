@@ -1,3 +1,7 @@
+## 2.1.0
+* New: `DataStream.value` setter, as a shorthand for `add()`: `counter.value++`, `enabled.value = !enabled.value`. Like `add()`, it is ignored if the stream is closed or if the value is ignored by `distinct`. `EventStream` has no setter, as it has no `value` getter.
+* New: `DataStream.update()` pushes a value computed from the current one: `counter.update((value) => value * 2)`. Returns what `add()` returns.
+
 ## 2.0.0
 * BREAKING: `innerStream` is renamed `stream`.
 * BREAKING: `ValueStream` is now a mixin, applied to `DataStream` and `EventStream`: it can no longer be extended. It is still usable as a type to accept any writable stream.
