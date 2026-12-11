@@ -95,3 +95,37 @@ class _MappedEventStreamView<S, T> extends EventStreamView<T> {
   @override
   int get hashCode => Object.hash(_source, _convert);
 }
+
+/// A [DataStreamView] returned by [EventStreamView.asData].
+/// It has no state of its own: its value is read from [_source], where [_fallback] stands for the absence of a value.
+class _FallbackDataStreamView<T> extends DataStreamView<T> {
+  _FallbackDataStreamView(this._source, this._fallback);
+
+  final EventStreamView<T> _source;
+  final T _fallback;
+
+  @override
+  T get value => _valueOf(_source.snapshot);
+
+  T _valueOf(EventSnapshot<T> snapshot) => switch (snapshot) {
+    EventValue(:final value) => value,
+    _ => _fallback,
+  };
+
+  /// Late final, to always return the same [Stream] instance, as widgets compare them.
+  /// Derived from the snapshots, which also tell when the source gets an error or is cleared.
+  @override
+  late final Stream<T> stream = _source.snapshots.map(_valueOf);
+
+  @override
+  bool get isClosed => _source.isClosed;
+
+  @override
+  int get _version => _source._version;
+
+  @override
+  bool operator ==(Object other) => other is _FallbackDataStreamView<T> && other.runtimeType == runtimeType && other._source == _source && other._fallback == _fallback;
+
+  @override
+  int get hashCode => Object.hash(_source, _fallback);
+}

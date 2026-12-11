@@ -1135,6 +1135,94 @@ void main() {
     });
   });
 
+  group('EventStreamView.asData()', () {
+    test('value is the value of the source, or the fallback when it is empty or in error', () {
+      final es = EventStream<int>.empty();
+      final data = es.asData(fallback: -1);
+      expect(data.value, -1);
+      expect(data.hasValue, isTrue);
+
+      es.add(1);
+      expect(data.value, 1);
+
+      es.addError(Error());
+      expect(data.value, -1);
+
+      es.add(2);
+      expect(data.value, 2);
+
+      es.clear();
+      expect(data.value, -1);
+
+      es.close();
+    });
+
+    test('stream emits values, and the fallback on errors and clear()', () async {
+      final es = EventStream<int>.empty();
+      final data = es.asData(fallback: -1);
+      final values = <int>[];
+      final errors = <Object>[];
+      final ss = data.stream.listen(values.add, onError: errors.add);
+
+      es.add(1);
+      es.addError(Error());
+      es.add(2);
+      es.clear();
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [1, -1, 2, -1]);
+      expect(errors, isEmpty);
+
+      ss.cancel();
+      es.close();
+    });
+
+    test('a null fallback gives a nullable view', () {
+      final es = EventStream<int?>.empty();
+      final DataStreamView<int?> data = es.asData(fallback: null);
+      expect(data.value, isNull);
+
+      es.add(3);
+      expect(data.value, 3);
+
+      es.add(null);
+      expect(data.value, isNull);
+
+      es.close();
+    });
+
+    test('is closed when the source is closed, and can be chained', () async {
+      final es = EventStream<int>.empty();
+      final label = es.asData(fallback: 0).map((v) => 'v$v');
+      expect(label.value, 'v0');
+      expect(label.isClosed, isFalse);
+
+      es.add(5);
+      expect(label.value, 'v5');
+
+      await es.close();
+      expect(label.isClosed, isTrue);
+    });
+
+    test('stream is the same instance on each access', () {
+      final es = EventStream<int>.empty();
+      final data = es.asData(fallback: 0);
+      expect(data.stream, same(data.stream));
+      es.close();
+    });
+
+    test('views are equal if they have the same source and fallback', () {
+      final es = EventStream<int>.empty();
+
+      expect(es.asData(fallback: 0), es.asData(fallback: 0));
+      expect(es.asData(fallback: 0).hashCode, es.asData(fallback: 0).hashCode);
+      expect(es.asData(fallback: 0), isNot(es.asData(fallback: 1)));
+      expect(es.asData(fallback: 0), isNot(EventStream<int>.empty().asData(fallback: 0)));
+
+      es.close();
+    });
+  });
+
   group('EventSnapshot', () {
     test('each state only exposes its own data', () {
       const nullValue = EventValue<int?>(null);

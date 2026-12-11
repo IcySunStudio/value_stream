@@ -242,6 +242,21 @@ sealed class EventStreamView<T> extends ValueStreamView<T> {
   /// [convert] must be pure and cheap, as it may be called several times for the same value (once per listener and per event, and when the state is read).
   /// If [convert] throws, the exception is emitted as an error by the returned view (see [error]).
   EventStreamView<R> map<R>(R Function(T value) convert) => _MappedEventStreamView<T, R>(this, convert);
+
+  /// Returns a [DataStreamView] of this stream, where [fallback] stands for the absence of a value: when this stream is empty or in error.
+  /// Errors are not forwarded, as a [DataStreamView] has none.
+  ///
+  /// Like [map], the returned view has no state of its own: [DataStreamView.value] is always computed from the current state of this stream,
+  /// and the stream subscribes to [snapshots] only while it has listeners. It emits [fallback] when this stream gets an error or is cleared
+  /// (see [EventStream.clear]). It is closed when this stream is closed.
+  ///
+  /// ```dart
+  /// final user = EventStream<User?>.empty();
+  /// final DataStreamView<User?> currentUser = user.asData(fallback: null);
+  /// ```
+  ///
+  /// [fallback] has the type of this stream: to use null with a non-nullable stream, first assign it to an [EventStreamView] of the nullable type.
+  DataStreamView<T> asData({required T fallback}) => _FallbackDataStreamView<T>(this, fallback);
 }
 
 /// A broadcast [Stream] with access to the latest emitted value, with error handling.

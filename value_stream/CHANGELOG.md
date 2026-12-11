@@ -2,6 +2,7 @@
 * New: `DataStream.value` setter, as a shorthand for `add()`: `counter.value++`, `enabled.value = !enabled.value`. Like `add()`, it is ignored if the stream is closed or if the value is ignored by `distinct`. `EventStream` has no setter, as it has no `value` getter.
 * New: `DataStream.update()` pushes a value computed from the current one: `counter.update((value) => value * 2)`. Returns what `add()` returns.
 * New: `DataStream.notify()` emits the current value again, even if `distinct` is true, and makes views returned by `map()` compute their value again. Use it after mutating the current value in place, which `add()` ignores on a `distinct` stream.
+* New: `asData(fallback: x)` on `EventStreamView`, to get a `DataStreamView` where `x` stands for the absence of a value (empty stream or error). Errors are not forwarded. Like `map()`, the view has no state of its own, and it emits `x` when the source gets an error or is cleared.
 
 ## 2.0.0
 * BREAKING: `innerStream` is renamed `stream`.
