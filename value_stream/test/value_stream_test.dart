@@ -1328,6 +1328,30 @@ void main() {
       ds.close();
     });
 
+    test('an exception thrown by equals is emitted as an error, and the value is ignored', () async {
+      final ds = DataStream(0);
+      final distinct = ds.asDistinct((previous, next) {
+        if (next == 2) throw StateError('invalid');
+        return previous == next;
+      });
+
+      final values = <int>[];
+      final errors = <Object>[];
+      final ss = distinct.stream.listen(values.add, onError: errors.add);
+
+      ds.add(1);
+      ds.add(2);
+      ds.add(1);
+      ds.add(3);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [1, 3]);   // The second 1 is ignored: the value that threw did not replace the previous one
+      expect(errors, [isA<StateError>()]);
+
+      ss.cancel();
+      ds.close();
+    });
+
     test('works with a mapped view, and with nullables', () async {
       final ds = DataStream<int?>(null);
       final parity = ds.map((v) => v?.isEven).asDistinct();

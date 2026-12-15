@@ -180,7 +180,15 @@ class _DistinctDataStreamView<T> extends DataStreamView<T> {
     final subscription = _source.stream.listen(
       (value) {
         // Only forward a value that differs from the previous one
-        if (_isSame(previous, value)) return;
+        final bool isSame;
+        try {
+          isSame = _isSame(previous, value);
+        } catch (error, stackTrace) {
+          // Like Stream.distinct, emit the error of the comparison instead of letting it escape to the zone, and ignore the value
+          controller.addError(error, stackTrace);
+          return;
+        }
+        if (isSame) return;
         previous = value;
         controller.add(value);
       },

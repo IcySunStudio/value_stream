@@ -157,6 +157,7 @@ sealed class DataStreamView<T> extends ValueStreamView<T> {
   ///
   /// The returned view has no state of its own, and is closed when this stream is closed.
   /// Only the events are filtered: [DataStreamView.value] is always the current value of this stream, even if [equals] considers it equal to the previous one.
+  /// [equals] should not throw, as this stream does not handle errors. If it does, the exception is emitted as an error by the returned stream, like [Stream.distinct] does, and the value is ignored.
   ///
   /// Like [map], pass a tear-off or a static function rather than a function written inline, so that views are equal when they are created again at each build.
   DataStreamView<T> asDistinct([bool Function(T previous, T next)? equals]) => _DistinctDataStreamView<T>(this, equals);
