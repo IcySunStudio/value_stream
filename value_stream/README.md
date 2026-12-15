@@ -233,7 +233,14 @@ DataStreamBuilder(stream: currentUser, builder: (context, user) => Text(user?.na
 ```
 
 Its `stream` emits `x` when the source gets an error or is cleared, so that the displayed value does not stay out of date.
-The type of `fallback` is the one of the stream: for a non-nullable `EventStreamView<User>`, assign it to an `EventStreamView<User?>` first to use null.
+The type of `fallback` is the one of the stream. To use null with a non-nullable stream, use `asDataOrNull()`:
+
+```dart
+final user = EventStream<User>.empty();
+final currentUser = user.asDataOrNull(); // DataStreamView<User?>
+```
+
+For another supertype, convert the stream first with `map`: `stream.map<num>((value) => value).asData(fallback: 0.5)`.
 
 ### Other operators
 

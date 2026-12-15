@@ -1205,6 +1205,55 @@ void main() {
       es.close();
     });
 
+    test('a fallback of a supertype is used by converting the stream with map first', () {
+      final es = EventStream<int>.empty();
+      final DataStreamView<num> data = es.map<num>((v) => v).asData(fallback: 0.5);
+      expect(data.value, 0.5);
+
+      es.add(3);
+      expect(data.value, 3);
+
+      es.clear();
+      expect(data.value, 0.5);
+
+      es.close();
+    });
+
+    test('asDataOrNull has null instead of a missing value, for a non-nullable stream', () async {
+      final es = EventStream<int>.empty();
+      final DataStreamView<int?> data = es.asDataOrNull();
+      expect(data.value, isNull);
+
+      final values = <int?>[];
+      final ss = data.stream.listen(values.add);
+
+      es.add(3);
+      expect(data.value, 3);
+      es.addError(Error());
+      expect(data.value, isNull);
+      es.add(4);
+      es.clear();
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [3, null, 4, null]);
+
+      ss.cancel();
+      es.close();
+    });
+
+    test('asDataOrNull works on a stream typed as nullable, and views are equal for the same source', () {
+      final es = EventStream<int>.empty();
+      final EventStreamView<int?> nullable = es;
+      expect(nullable.asDataOrNull().value, isNull);
+
+      es.add(1);
+      expect(nullable.asDataOrNull().value, 1);
+      expect(es.asDataOrNull(), es.asDataOrNull());
+      expect(es.asDataOrNull().hashCode, es.asDataOrNull().hashCode);
+
+      es.close();
+    });
+
     test('is closed when the source is closed, and can be chained', () async {
       final es = EventStream<int>.empty();
       final label = es.asData(fallback: 0).map((v) => 'v$v');

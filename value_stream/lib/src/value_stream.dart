@@ -292,8 +292,18 @@ sealed class EventStreamView<T> extends ValueStreamView<T> {
   /// final DataStreamView<User?> currentUser = user.asData(fallback: null);
   /// ```
   ///
-  /// [fallback] has the type of this stream: to use null with a non-nullable stream, first assign it to an [EventStreamView] of the nullable type.
+  /// [fallback] has the type of this stream. To use null with a non-nullable stream, see [asDataOrNull].
+  /// For another supertype, convert the stream first with [map]: `stream.map<num>((value) => value).asData(fallback: 0.5)`.
   DataStreamView<T> asData({required T fallback}) => _FallbackDataStreamView<T>(this, fallback);
+
+  /// Returns a [DataStreamView] of this stream where null stands for the absence of a value: when this stream is empty or in error.
+  /// It is [asData] with a null fallback, for a stream of a non-nullable type.
+  ///
+  /// ```dart
+  /// final user = EventStream<User>.empty();
+  /// final DataStreamView<User?> currentUser = user.asDataOrNull();
+  /// ```
+  DataStreamView<T?> asDataOrNull() => _FallbackDataStreamView<T?>(this, null);
 }
 
 /// A broadcast [Stream] with access to the latest emitted value, with error handling.
