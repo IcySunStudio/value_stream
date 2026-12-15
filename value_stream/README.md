@@ -18,7 +18,8 @@ you only deal with errors and empty states when you actually need them.
 - 📡 Broadcast streams, with direct access to the latest value
 - 🎯 Two streams, for two needs: `DataStream` (no errors) and `EventStream` (errors and empty state)
 - 🔒 Read-only views, to expose a stream without letting consumers write to it
-- 🔁 `map()` to derive a view from a stream, with no state of its own
+- ✍️ Short ways to write: `value = x`, `update()` and `notify()`
+- 🔁 `map()`, `asDistinct()` and `asData()` to derive a view from a stream, with no state of its own
 
 ## Getting started
 
@@ -56,12 +57,30 @@ counter.close();
 
 Listeners are not given the current value when they subscribe (unlike a `BehaviorSubject`): read `value` first, then listen.
 
+`value` can also be set, and `update` computes the new value from the current one. Both do what `add` does.
+
+```dart
+counter.value = 5;
+counter.value++;                       // Handy with compound assignments
+counter.update((value) => value * 2);  // Returns what add returns
+
+filters.update((filters) => filters.copyWith(search: text)); // Handy with immutable objects
+```
+
 With `distinct: true`, a value equal (`==`) to the current one is ignored.
 Beware that adding the same instance again after mutating it is then ignored too.
 
 ```dart
 final counter = DataStream(0, distinct: true);
 counter.add(0); // Ignored, returns false
+```
+
+If you do mutate the current value in place, call `notify()` to emit it again, even with `distinct`. Listeners are told, and views computed from the stream are updated.
+
+```dart
+final items = DataStream(<String>[], distinct: true);
+items.value.add('apple'); // Mutates the list: items.add(items.value) would be ignored
+items.notify();
 ```
 
 A `DataStream` can also follow another stream. Values can still be added manually.
@@ -149,6 +168,13 @@ class UserRepository {
 
 The `*View` classes are sealed: they can't be extended or implemented outside of this package.
 
+To give a fixed value where a `DataStreamView` is expected (the default value of a parameter, a test…), use `const DataStreamView.constant(value)`.
+It is a view that never changes, and is already closed.
+
+```dart
+const DataStreamView<bool> enabled = DataStreamView.constant(true);
+```
+
 ### Mapping
 
 `map()` returns a view with each value converted. It has no state of its own: its value is always computed from the source (and cached until the source changes),
@@ -167,6 +193,57 @@ print(label.value); // 2 items
 
 On an `EventStreamView`, errors are forwarded as is, and an exception thrown by `convert` is emitted as an error by the returned view.
 On a `DataStreamView`, `convert` should not throw, as there is no error handling: use an `EventStream` if the conversion can fail.
+
+### Ignoring repeated values
+
+`asDistinct()` returns a `DataStreamView` that does not emit a value equal to the previous one (`==`, or the function you give).
+It is the read side of the `distinct` option, which ignores equal values when adding them: use it when you don't own the stream.
+
+```dart
+final seconds = player.position.map((position) => position.inSeconds).asDistinct();
+
+print(seconds.value); // Always available
+DataStreamBuilder(stream: seconds, builder: (context, seconds) => Text('$seconds s')); // Builds once per second
+```
+
+A custom comparison is handy to listen to a part of an object only:
+
+```dart
+final theme = settings.asDistinct((previous, next) => previous.theme == next.theme); // settings is a DataStream<Settings>
+```
+
+What differs from `stream.map(…).distinct()` on a plain `Stream`:
+
+- The result is still a view: it has a `value`, can be given to a builder, chained with `map()`, etc.
+- A first event equal to the value read before listening is ignored too, where `Stream.distinct` always lets the first event through.
+
+Like `map()`, the view has no state of its own. Only its events are filtered: `value` is always the current value of the source, even when your comparison considers it equal to the previous one.
+Give a tear-off or a static function rather than a function written inline, so that a view created again at each build is equal to the previous one (and is not listened to again).
+
+### From EventStream to DataStream
+
+`asData(fallback: x)` returns a `DataStreamView` for an `EventStreamView`, where `x` stands for the absence of a value: when the stream is empty or in error.
+Errors are not forwarded, as a `DataStreamView` has none.
+
+```dart
+final user = EventStream<User?>.empty();
+final currentUser = user.asData(fallback: null); // DataStreamView<User?>
+
+DataStreamBuilder(stream: currentUser, builder: (context, user) => Text(user?.name ?? 'Guest'));
+```
+
+Its `stream` emits `x` when the source gets an error or is cleared, so that the displayed value does not stay out of date.
+The type of `fallback` is the one of the stream: for a non-nullable `EventStreamView<User>`, assign it to an `EventStreamView<User?>` first to use null.
+
+### Other operators
+
+`stream` is a regular broadcast `Stream`: use it for any operator that this package does not provide.
+
+```dart
+isOnline.stream.where((isOnline) => isOnline).listen((_) => syncEngine.request());
+```
+
+Unlike a view, the `Stream` you get has no current value.
 
 ### Awaiting values
 
@@ -225,15 +302,18 @@ Version 2.0.0 has several breaking changes, among them:
 
 See the [changelog](CHANGELOG.md) for the full list.
 
-## Alternatives
+## Alternatives and inspirations
 
-You can also look at these, that may better match your needs.
+These packages solve a similar problem, and some of them inspired this one. They may better match your needs.
 
-- [rxdart](https://pub.dev/packages/rxdart): its `BehaviorSubject` also keeps the latest value (`value`, `valueOrNull`, `hasValue`, `hasError`), and replays it to new listeners.
+- [rxdart](https://pub.dev/packages/rxdart), where the `value` / `hasValue` come from: its `BehaviorSubject` also keeps the latest value (`value`, `valueOrNull`, `hasValue`, `hasError`), and replays it to new listeners.
   It is a full ReactiveX implementation, with dozens of operators and around 80 source files, where this package is just two: a good choice if you need those operators, but far heavier if all you want is the latest value.
   Its value and its error are tracked separately: `hasValue` and `hasError` mean "has emitted one at some point", so a new value does not clear a previous error
   (see [rxdart#603](https://github.com/ReactiveX/rxdart/issues/603)), and `isLastEventValue` / `isLastEventError` tell which one is the latest.
   Here, the latest event is the state: an error replaces the value, and a value replaces the error.
 - [rxdart_ext](https://pub.dev/packages/rxdart_ext): its `StateStream` is built on rxdart, with synchronous access to the latest value, and no errors (like `DataStream`).
-- [stream_with_value](https://pub.dev/packages/stream_with_value): a `value` getter and a `loaded` flag, with builders. Reading `value` before it is loaded throws. Errors are forwarded by the stream, but are not part of its state.
+- [behavior_streamer](https://pub.dev/packages/behavior_streamer): a stream that always sends the latest value to new listeners.
+- [sstream](https://pub.dev/packages/sstream): a simplified `StreamController` that holds the latest value broadcasted.
+- [stream_with_value](https://pub.dev/packages/stream_with_value): a stream bundled with its value and a `loaded` flag, with builders. Reading `value` before it is loaded throws. Errors are forwarded by the stream, but are not part of its state.
+- [signal](https://pub.dev/packages/signal): its value is read and written directly (`counter.value++`), which inspired the `value` setter.
 - Flutter's own `ValueNotifier`, with `ValueListenableBuilder`: simplest when you don't need a `Stream` at all.

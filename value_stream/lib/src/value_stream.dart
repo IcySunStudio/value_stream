@@ -10,6 +10,8 @@ sealed class ValueStreamView<T> {
   const ValueStreamView();
 
   /// The underlying broadcast [Stream].
+  /// Use it for any operator that this package does not provide, e.g. `isOnline.stream.where((isOnline) => isOnline)`.
+  /// Unlike a view, the [Stream] you get has no current value.
   Stream<T> get stream;
 
   /// Latest emitted value, or null if no value is available.
