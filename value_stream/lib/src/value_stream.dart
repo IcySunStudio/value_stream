@@ -137,6 +137,27 @@ sealed class DataStreamView<T> extends ValueStreamView<T> {
   /// [convert] must be pure and cheap, as it may be called several times for the same value (once per listener and per event, and when [value] is read).
   /// It should not throw, as this stream does not handle errors: use [EventStreamView.map] if the conversion can fail.
   DataStreamView<R> map<R>(R Function(T value) convert) => _MappedDataStreamView<T, R>(this, convert);
+
+  /// Returns a view of this stream that does not emit a value equal to the previous one: [equals], or `==` if omitted.
+  /// Handy to listen to a part of a value only, and to not rebuild a widget when the rest changes.
+  ///
+  /// ```dart
+  /// final seconds = player.position.map((position) => position.inSeconds).asDistinct();
+  /// seconds.value; // Always available
+  /// DataStreamBuilder(stream: seconds, builder: (context, seconds) => Text('$seconds s')); // Builds once per second
+  /// ```
+  ///
+  /// This is the read side of the `distinct` option of the stream constructors, which ignores equal values when adding them:
+  /// use it when you don't own the stream.
+  /// Unlike `stream.map(…).distinct()` on a plain [Stream], the result is still a view: it has a [value], can be given to a builder, chained, etc.
+  /// It also ignores the first event if it equals the value read before listening: the previous value is the current value of this stream
+  /// when a listener subscribes, and each listener has its own.
+  ///
+  /// The returned view has no state of its own, and is closed when this stream is closed.
+  /// Only the events are filtered: [DataStreamView.value] is always the current value of this stream, even if [equals] considers it equal to the previous one.
+  ///
+  /// Like [map], pass a tear-off or a static function rather than a function written inline, so that views are equal when they are created again at each build.
+  DataStreamView<T> asDistinct([bool Function(T previous, T next)? equals]) => _DistinctDataStreamView<T>(this, equals);
 }
 
 /// A broadcast [Stream] with access to the latest emitted value.

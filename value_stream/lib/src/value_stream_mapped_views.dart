@@ -155,3 +155,55 @@ class _ConstantDataStreamView<T> extends DataStreamView<T> {
   @override
   int get hashCode => value.hashCode;
 }
+
+/// A [DataStreamView] returned by [DataStreamView.asDistinct].
+/// It has no state of its own: its value is the one of [_source], and only its events are filtered.
+class _DistinctDataStreamView<T> extends DataStreamView<T> {
+  _DistinctDataStreamView(this._source, this._equals);
+
+  final DataStreamView<T> _source;
+  final bool Function(T previous, T next)? _equals;
+
+  @override
+  T get value => _source.value;
+
+  /// Late final, to always return the same [Stream] instance, as widgets compare them.
+  @override
+  late final Stream<T> stream = Stream<T>.multi((controller) {
+    // [Stream.multi] runs this callback once for each listener, and [controller] is the output of this listener only.
+    // So [previous] is the state of one listener: the others have their own.
+    // Unlike `_source.stream.distinct()`, it starts from the current value of the source, so a first event equal to it is ignored too.
+
+    // When the listener subscribes, note the current value of the source: this is what makes a first event equal to it ignored
+    var previous = _source.value;
+
+    final subscription = _source.stream.listen(
+      (value) {
+        // Only forward a value that differs from the previous one
+        if (_isSame(previous, value)) return;
+        previous = value;
+        controller.add(value);
+      },
+      // Errors and the end of the source are forwarded as is
+      onError: controller.addError,
+      onDone: controller.close,
+    );
+
+    // When this listener cancels, stop listening to the source too
+    controller.onCancel = subscription.cancel;
+  }, isBroadcast: true);
+
+  bool _isSame(T previous, T next) => _equals?.call(previous, next) ?? previous == next;
+
+  @override
+  bool get isClosed => _source.isClosed;
+
+  @override
+  int get _version => _source._version;
+
+  @override
+  bool operator ==(Object other) => other is _DistinctDataStreamView<T> && other.runtimeType == runtimeType && other._source == _source && other._equals == _equals;
+
+  @override
+  int get hashCode => Object.hash(_source, _equals);
+}

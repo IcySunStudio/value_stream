@@ -1223,6 +1223,169 @@ void main() {
     });
   });
 
+  group('DataStreamView.asDistinct()', () {
+    test('value is the one of the source, even without listener', () {
+      final ds = DataStream(1);
+      final distinct = ds.asDistinct();
+      expect(distinct.value, 1);
+      expect(distinct.hasValue, isTrue);
+
+      ds.add(2);
+      expect(distinct.value, 2);
+
+      ds.close();
+    });
+
+    test('stream ignores a value equal to the previous one', () async {
+      final ds = DataStream(0);
+      final values = <int>[];
+      final ss = ds.asDistinct().stream.listen(values.add);
+
+      ds.add(1);
+      ds.add(1);
+      ds.add(2);
+      ds.add(1);
+      ds.add(1);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [1, 2, 1]);
+
+      ss.cancel();
+      ds.close();
+    });
+
+    test('stream ignores a first value equal to the value read before listening', () async {
+      final ds = DataStream(5);
+      final distinct = ds.asDistinct();
+
+      final values = <int>[];
+      final ss = distinct.listen(values.add);
+
+      ds.add(5);
+      ds.add(6);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [6]);
+
+      ss.cancel();
+      ds.close();
+    });
+
+    test('each listener starts from the value of the source when it subscribes', () async {
+      final ds = DataStream(0);
+      final distinct = ds.asDistinct();
+
+      final first = <int>[];
+      final ss1 = distinct.listen(first.add);
+
+      ds.add(1);
+      final second = <int>[];
+      final ss2 = distinct.listen(second.add);
+
+      ds.add(1);
+      ds.add(2);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(first, [1, 2]);
+      expect(second, [2]);
+
+      ss1.cancel();
+      ss2.cancel();
+      ds.close();
+    });
+
+    test('a custom equals filters the events, but value stays the one of the source', () async {
+      final ds = DataStream((name: 'a', age: 1));
+      final byName = ds.asDistinct((previous, next) => previous.name == next.name);
+
+      final values = <String>[];
+      final ss = byName.listen((user) => values.add('${user.name}${user.age}'));
+
+      ds.add((name: 'a', age: 2));
+      expect(byName.value.age, 2);
+      ds.add((name: 'b', age: 2));
+      ds.add((name: 'b', age: 3));
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, ['b2']);
+      expect(byName.value.age, 3);
+
+      ss.cancel();
+      ds.close();
+    });
+
+    test('works with a mapped view, and with nullables', () async {
+      final ds = DataStream<int?>(null);
+      final parity = ds.map((v) => v?.isEven).asDistinct();
+
+      final values = <bool?>[];
+      final ss = parity.listen(values.add);
+
+      ds.add(null);
+      ds.add(2);
+      ds.add(4);
+      ds.add(5);
+      ds.add(null);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [true, false, null]);
+
+      ss.cancel();
+      ds.close();
+    });
+
+    test('cancelling a listener stops its events', () async {
+      final ds = DataStream(0);
+      final values = <int>[];
+      final ss = ds.asDistinct().listen(values.add);
+
+      ds.add(1);
+      await Future.delayed(const Duration(milliseconds: 1));
+      await ss.cancel();
+      ds.add(2);
+
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(values, [1]);
+
+      ds.close();
+    });
+
+    test('is closed when the source is closed', () async {
+      final ds = DataStream(0);
+      final distinct = ds.asDistinct();
+      expect(distinct.isClosed, isFalse);
+
+      var done = false;
+      distinct.listen((_) {}, onDone: () => done = true);
+
+      await ds.close();
+      await Future.delayed(const Duration(milliseconds: 1));
+      expect(distinct.isClosed, isTrue);
+      expect(done, isTrue);
+    });
+
+    test('stream is a broadcast stream, always the same instance', () {
+      final ds = DataStream(0);
+      final distinct = ds.asDistinct();
+      expect(distinct.stream.isBroadcast, isTrue);
+      expect(distinct.stream, same(distinct.stream));
+      ds.close();
+    });
+
+    test('views are equal if they have the same source and equals function', () {
+      final ds = DataStream(0);
+      bool sameParity(int a, int b) => a.isEven == b.isEven;
+
+      expect(ds.asDistinct(), ds.asDistinct());
+      expect(ds.asDistinct().hashCode, ds.asDistinct().hashCode);
+      expect(ds.asDistinct(sameParity), ds.asDistinct(sameParity));
+      expect(ds.asDistinct(sameParity), isNot(ds.asDistinct()));
+      expect(ds.asDistinct(), isNot(DataStream(0).asDistinct()));
+
+      ds.close();
+    });
+  });
+
   group('DataStreamView.constant()', () {
     test('has a value that never changes, and is closed', () async {
       const view = DataStreamView.constant(42);

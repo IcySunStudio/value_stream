@@ -4,6 +4,7 @@
 * New: `DataStream.notify()` emits the current value again, even if `distinct` is true, and makes views returned by `map()` compute their value again. Use it after mutating the current value in place, which `add()` ignores on a `distinct` stream.
 * New: `asData(fallback: x)` on `EventStreamView`, to get a `DataStreamView` where `x` stands for the absence of a value (empty stream or error). Errors are not forwarded. Like `map()`, the view has no state of its own, and it emits `x` when the source gets an error or is cleared.
 * New: `const DataStreamView.constant(x)`, a view whose value never changes, as a stream that is already closed. Handy as the default value of a parameter, or in tests.
+* New: `asDistinct([equals])` on `DataStreamView`, to get a view that does not emit a value equal to the previous one (`==`, or `equals`). It is the read side of the `distinct` option, for a consumer that does not own the stream: `position.map((p) => p.inSeconds).asDistinct()`. Unlike `stream.distinct()` of a plain `Stream`, it is still a view (with a `value`, usable by builders), and it ignores a first event equal to the value read before listening. Like `map()`, it has no state of its own.
 * New: `toString()` on `EventSnapshot` (`EventEmpty()`, `EventValue(1)`, `EventError(error)`), for logs and test failure messages.
 
 ## 2.0.0
