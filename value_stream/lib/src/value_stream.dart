@@ -199,7 +199,7 @@ class DataStream<T> extends DataStreamView<T> with ValueStream<T> {
   set value(T value) => add(value);
 
   /// Pushes the value returned by [compute] from the current value, like [add].
-  /// Returns true if the new value was added.
+  /// Returns true if the new value was added. [compute] is not called if the stream is closed.
   ///
   /// ```dart
   /// counter.update((value) => value * 2);
@@ -207,7 +207,10 @@ class DataStream<T> extends DataStreamView<T> with ValueStream<T> {
   /// ```
   ///
   /// Mutating the current value in place and returning it is ignored if [distinct] is true, as it is equal to itself: use [notify] instead.
-  bool update(T Function(T value) compute) => add(compute(value));
+  bool update(T Function(T value) compute) {
+    if (isClosed) return false;
+    return add(compute(value));
+  }
 
   /// Emits the current value again, even if [distinct] is true.
   /// Ignored if the stream is closed. Returns true if the value was emitted.

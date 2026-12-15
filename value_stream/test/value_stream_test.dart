@@ -207,6 +207,20 @@ void main() {
       expect(vs.value, 3);
     });
 
+    test('update() does not call compute when closed', () {
+      final list = [1];
+      final vs = DataStream(list);
+      vs.close();
+
+      var calls = 0;
+      expect(vs.update((l) {
+        calls++;
+        return l..add(2);
+      }), isFalse);
+      expect(calls, 0);
+      expect(list, [1]);
+    });
+
     test('update() on a distinct stream ignores a value mutated in place', () {
       final vs = DataStream(<int>[], distinct: true);
       expect(vs.update((list) => list..add(1)), isFalse);
